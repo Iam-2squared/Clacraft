@@ -68,7 +68,7 @@ async function identity(request, env, action) {
     body={token}
   }
   try {
-    const relay=new Request(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})
+    const relay=new Request(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body)})
     const upstream=env.KGS_AUTH ? await env.KGS_AUTH.fetch(relay) : await fetch(relay)
     if(!upstream.ok) return reply({error:upstream.status===429?'試行回数の上限です':'認証できませんでした'},upstream.status===429?429:upstream.status===401?401:upstream.status===400?400:503)
     const data=await upstream.json()
