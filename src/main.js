@@ -21,7 +21,7 @@ const uid=()=>crypto.randomUUID()
 const now=()=>performance.now()/1000
 const DAY=1200
 let view,homeWorld,game,room,dialogBack,screen='',hit,toastTimer,tipTimer,selectedNameTimer
-let last=0,sim=0,lastRender=0,lastSave=0,changed=false,firstSaveError=false,joining=false
+let caughtLock=0,slow=0,last=0,sim=0,lastRender=0,lastSave=0,changed=false,firstSaveError=false,joining=false
 const pending=new Map()
 const controls={keys:new Set(),f:0,s:0,jump:false,sneak:false,mine:false,place:false,progress:0,target:-1,next:0}
 const active=()=>game&&!screen&&!joining&&$('chat').hidden
@@ -133,7 +133,7 @@ function settings(back){
     '<label>サウンド<input id="sfx" type="checkbox"></label><label>段差で自動ジャンプ<input type="checkbox" id="auto"></label>'+
     '<button id="done" class="primary">完了</button>',back)
   $('quality').value=opts.quality;$('sfx').checked=opts.sound;$('auto').checked=opts.auto
-  $('quality').onchange=()=>{opts.quality=+$('quality').value;view.quality=opts.quality;view.resize();write('options',opts)}
+  $('quality').onchange=()=>{opts.quality=+$('quality').value;view.quality=opts.quality;view.scale=1;view.resize();write('options',opts)}
   $('sense').oninput=()=>{opts.sense=+$('sense').value;$('senseValue').textContent=opts.sense;write('options',opts)}
   $('sfx').onchange=()=>{opts.sound=$('sfx').checked;updateSound();unlock();sound('tap')}
   $('auto').onchange=()=>{opts.auto=$('auto').checked;write('options',opts)}
@@ -222,7 +222,7 @@ function connect(code,host){
     if(m.t==='hello'){
       const reconnect=!!game
       const saved=read('save:'+code,{})
-      const state={...saved,id:code,seed:seedOf(code),name:code,creative:code[0]==='C',changes:m.changes}
+      const state={...saved,peers:m.players.length,id:code,seed:seedOf(code),name:code,creative:code[0]==='C',changes:m.changes}
       if(reconnect)Object.assign(state,{player:snapshotPlayer(game.p),bag:game.bag,belt:game.belt,slot:game.slot})
       joining=false
       pending.clear();view.clear()
@@ -269,6 +269,10 @@ function startGame(g){
   const w=new World(g.seed)
   for(const [i,b] of g.changes||[])w.edit(i,b)
   const p=createPlayer(w,g.player)
+  if(room&&!g.player&&g.peers){
+    const [dx,dz]=[[0,0],[.45,1.36],[-.87,1.27],[1.57,1.28],[-1.95,.52],[1.27,0],[-1.11,-.59],[1.52,-1]][g.peers%8]
+    if(!blocked(w,p.x+dx,p.y,p.z+dz)){p.x+=dx;p.z+=dz}
+  }
   const bag=g.bag||{}
   const belt=g.belt||(g.creative?[...bar]:Array(9).fill(0))
   game={id:g.id,world:w,p,bag,belt,name:g.name,room:!!room,slot:g.slot||0,creative:g.creative,seed:g.seed,phase:g.phase??.17}
@@ -408,6 +412,7 @@ function use(){
 function actions(t,dt){
   const c=controls
   hit=trace(game.world,game.p,game.creative&&wet(chosen()),game.creative?7.4:5.8)
+  if(c.single!=null&&c.single!==hit?.i){c.mine=false;c.single=null}
   if(hit?.i!==c.target){c.target=hit?.i;c.progress=0}
   if(c.place&&t>=c.next){
     use();c.next=t+.245
@@ -415,7 +420,7 @@ function actions(t,dt){
     if(!c.progress)swing()
     c.progress+=game.creative?1:dt/hardness(hit.b,game.bag)
     if(c.progress>=1){
-      edit(hit.i,0);c.progress=0;c.next=t+(game.creative?.164:.11)
+      edit(hit.i,0);if(c.single!=null)c.mine=false;c.progress=0;c.next=t+(game.creative?.164:.11)
     }
   }else if(!c.mine)c.progress=0
   $('progress').hidden=!c.progress
@@ -423,6 +428,7 @@ function actions(t,dt){
 }
 function actionStart(kind){
   if(!active())return
+  controls.single=null
   controls[kind]=true
   if(now()>=controls.next)actions(now(),.017)
 }
@@ -499,8 +505,16 @@ function tick(t,dt){
 }
 function frame(ms){
   const t=ms/1000,dt=clamp(t-last,0,.12)
-  if(document.hidden||(!game&&t-lastRender<.042)||(screen&&t-lastRender<.08)){
+  if(document.hidden||(!game&&t-lastRender<.066)||(screen&&t-lastRender<(room?.33:1.5))){
     requestAnimationFrame(frame);return
+  }
+  if(!screen&&game&&opts.quality<2){
+    slow=dt>.065?slow+1:Math.max(0,slow-1)
+    if(slow>=5&&view.scale>.56){
+      view.scale=Math.max(.55,view.scale-.23)
+      view.resize()
+      slow=0
+    }
   }
   last=t;lastRender=t
   if(game)tick(t,dt)
@@ -565,6 +579,7 @@ function bind(){
   })
   document.addEventListener('pointerlockchange',()=>{
     const locked=document.pointerLockElement===canvas
+    if(locked)caughtLock=now()
     document.body.classList.toggle('locked',locked)
     if(!locked&&active()&&!mobileClass())pause()
   })
@@ -592,7 +607,7 @@ function bind(){
     changed=true
   }
   document.addEventListener('mousemove',e=>{
-    if(document.pointerLockElement===canvas)rotate(e.movementX,e.movementY,.000043)
+    if(document.pointerLockElement===canvas&&(now()-caughtLock>.18||Math.hypot(e.movementX,e.movementY)<120))rotate(e.movementX,e.movementY,.000043)
   })
   canvas.onpointermove=e=>{
     if(document.pointerLockElement||drag?.id!==e.pointerId)return
@@ -606,13 +621,13 @@ function bind(){
         if(drag.button===2)use()
         if(drag.button===0){
           actionStart('mine')
-          if(!game.creative)setTimeout(()=>controls.mine=false,2000)
+          if(!game.creative)controls.single=hit?.i
         }
       }
       drag=null
     }
     if(e.pointerType!=='touch'){
-      if(e.button===0&&document.pointerLockElement)controls.mine=false
+      if(e.button===0&&(document.pointerLockElement||game?.creative))controls.mine=false
       if(e.button===2)controls.place=false
     }
   }
@@ -650,7 +665,7 @@ async function boot(){
   wordmark();decorate();updateSound();bind()
   try{
     view=new View(canvas,atlas)
-    view.quality=opts.quality;view.resize()
+    view.quality=opts.quality;view.scale=1;view.resize()
     homeWorld=new World(217)
     view.setWorld(homeWorld,true)
     view.draw(0,0)

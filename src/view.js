@@ -132,11 +132,12 @@ export class View {
     this.wildlife=[]
     this.dust=[]
     this.quality=1
+    this.scale=1
     this.resize()
   }
   resize(){
     const ratio=Math.min(window.devicePixelRatio||1,[.72,1.18,1.75][this.quality],Math.sqrt([820000,1850000,3450000][this.quality]/(innerWidth*innerHeight)))
-    this.renderer.setPixelRatio(ratio)
+    this.renderer.setPixelRatio(ratio*this.scale)
     this.renderer.setSize(innerWidth,innerHeight,false)
     this.camera.aspect=innerWidth/innerHeight
     this.camera.updateProjectionMatrix()
@@ -202,7 +203,9 @@ export class View {
   draw(time,dt,player,hit,phase=.42){
     const cam=this.camera,menu=this.menu
     if(menu){
-      cam.rotation.y=.016*Math.sin(time*.11)
+      const portrait=cam.aspect<.92
+      cam.position.x=portrait?4.0:0
+      cam.rotation.y=(portrait?-.262:0)+.016*Math.sin(time*.11)
     }else{
       cam.position.set(player.x,player.y+1.56+player.bob,player.z)
       cam.rotation.set(player.pitch,player.yaw,0,'YXZ')

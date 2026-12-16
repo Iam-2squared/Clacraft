@@ -189,9 +189,13 @@ export class World {
       fill(x,14,z,x,21,z,4)
       if(z===7)this.put(x,22,z,11)
     }
-    for(const [x,z,type,h] of [[-17,11,19,0],[16,21,5,1],[31,3,15,2],[12,-11,5,0],[-15,-8,15,0],[-32,0,15,1],[30,12,19,1],[-10,26,5,1],[11,25,5,1]]){
+    for(const [x,z,type,h] of [[-17,11,19,0],[16,21,5,1],[31,3,15,2],[12,-11,5,0],[-15,-8,15,0],[-32,0,15,1],[30,12,19,1],[-10,26,5,1],[14,25,5,1]]){
       tree(x,this.top(x,z),z,type,h)
     }
+    // A low timber pile on the trail is within reach of a fresh spawn.
+    fill(6,25,17,8,26,21,0)
+    fill(6,25,17,7,25,17,4)
+    this.put(6,26,17,4)
     for(let i=0;i<W*W;i++)this.scan(i%W-R,Math.floor(i/W)-R)
   }
 }
