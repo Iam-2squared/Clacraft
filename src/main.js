@@ -1353,3 +1353,40 @@ async function boot() {
   }
 }
 boot()
+
+ 
+// KGS identity is optional until the production integration is configured.
+const kgsButton=document.createElement('button')
+kgsButton.textContent='KGSアカウントでログイン'
+document.querySelector('#home nav').prepend(kgsButton)
+let kgsMember=null
+async function kgsRequest(action,body={}){
+  const res=await fetch('/api/identity/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  const data=await res.json()
+  if(!res.ok)throw Error(data.error||'認証できませんでした')
+  return data
+}
+function kgsUpdate(member){
+  kgsMember=member
+  kgsButton.textContent=member?'KGS: '+member.name+'（ログアウト）':'KGSアカウントでログイン'
+  if(member)opts.name=clean(member.name,14)||'KGSプレイヤー'
+}
+kgsButton.onclick=()=>{
+  if(kgsMember){
+    kgsRequest('logout').then(()=>kgsUpdate(null)).catch(e=>toast(e.message))
+    return
+  }
+  show('kgsLogin','KGSログイン','<form id="kgsForm"><label>期生<select id="kgsCohort"><option value="202511">11期</option><option value="202612">12期</option></select></label><label>出席番号<input id="kgsNumber" inputmode="numeric" required pattern="[0-9]{1,2}"></label><label>本人用PIN<input id="kgsPin" type="password" inputmode="numeric" required pattern="[0-9]{4}" maxlength="4"></label><button class="primary" type="submit">ログイン</button><p id="kgsError" role="status"></p></form>',hide)
+  $('kgsForm').onsubmit=async e=>{
+    e.preventDefault()
+    const form=e.currentTarget,button=form.querySelector('button'),error=$('kgsError')
+    button.disabled=true
+    const attemptId=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
+    const body={cohortCode:$('kgsCohort').value,attendanceNumber:$('kgsNumber').value,accountPin:$('kgsPin').value,attemptId}
+    $('kgsPin').value=''
+    try {const data=await kgsRequest('login',body);kgsUpdate(data.member);if(form.isConnected)hide()} catch(e){error.textContent=e.message} finally{button.disabled=false}
+  }
+}
+kgsRequest('verify').then(data=>kgsUpdate(data.member)).catch(()=>{})
+for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener(type,e=>{if(e.cancelable)e.preventDefault()},{passive:false})
+document.addEventListener('dblclick',e=>{if(!e.target.closest('input,textarea,select'))e.preventDefault()},{passive:false})
