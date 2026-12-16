@@ -20,17 +20,20 @@ export class Valley extends DurableObject {
     const name = kgsDisplayName(decodeURIComponent(request.headers.get('X-Clacraft-Name') || ''))
     if (!name) return new Response('Invalid display name',{status:400})
     const peers = this.ctx.getWebSockets()
-    for (const peer of peers) {
-      if (!peer.deserializeAttachment()?.kgsName) peer.close(4005, 'refresh to join')
-    }
+    const compatible = peers.filter(peer => {
+      const player = peer.deserializeAttachment()
+      if (player?.kgsName && player.protocol === 2) return true
+      if (peer.readyState === 1) peer.close(4005, 'refresh to join')
+      return false
+    })
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    join(server, peers.filter(peer => peer.deserializeAttachment()?.kgsName), this.sql, u, expiresAt, true, {animals:true,...spec,kgsName:name})
+    join(server, compatible, this.sql, u, expiresAt, true, {animals:true,...spec,kgsName:name,protocol:2})
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, message) {
     const player = ws.deserializeAttachment()
-    if (!player?.kgsName) { ws.close(4005, 'refresh to join'); return }
+    if (!player?.kgsName || player.protocol !== 2) { ws.close(4005, 'refresh to join'); return }
     if ((player.expiresAt ?? 0) <= Date.now()) {
       ws.close(4004, 'sign-in expired')
       return
@@ -127,7 +130,7 @@ export default {
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.5', rooms: !!env.VALLEYS })
+      return Response.json({ game: 'Clacraft', version: '1.0.6', rooms: !!env.VALLEYS })
     if (u.pathname !== '/api/room') return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('WebSocket required', { status: 426 })
@@ -145,7 +148,7 @@ export default {
     }
     const selected = worldSpec(u.searchParams.get('room'))
     if (!selected) return new Response('Unknown world',{status:404})
-    if (u.searchParams.get('display') !== 'kgs') return new Response('Refresh to join',{status:409})
+    if (u.searchParams.get('display') !== 'kgs' || u.searchParams.get('rev') !== '2') return new Response('Refresh to join',{status:409})
     const shared = new URL(u)
     shared.search = new URLSearchParams({room:selected.code,skin:String(Number(u.searchParams.get('skin'))&7)})
     const hop = new Request(shared,{headers:{Upgrade:'websocket','X-Clacraft-Expires':String(member.expiresAt),'X-Clacraft-Account':member.saveKey,'X-Clacraft-Name':encodeURIComponent(member.name)}})

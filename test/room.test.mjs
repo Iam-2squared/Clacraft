@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { join, receive, leave, initialize, snapshot } from '../server/room.js'
-import { key, coords, validRoom, MAX_PLAYERS } from '../src/rules.js'
+import { B, key, coords, validRoom, MAX_PLAYERS } from '../src/rules.js'
 function room() {
   const db = new DatabaseSync(':memory:'),
     sql = (q, ...args) => db.prepare(q).all(...args)
@@ -93,4 +93,22 @@ test('join, roster and chat use untruncated KGS names supplied by the server', (
   assert.equal(a.log.at(-1).name, 'みどり')
   a.emit({ t: 'chat', name: 'Spoof', text: 'こんにちは' })
   assert.equal(b.log.at(-1).name, name)
+})
+
+test('stations and new building blocks can be placed, broadcast, and removed by another peer', () => {
+  const { add, sql } = room()
+  const a = add('A'), b = add('B')
+  a.emit({ t: 'move', pos: [0, 20, 1, 0, 0] })
+  b.emit({ t: 'move', pos: [0, 20, 1, 0, 0] })
+  for (const [num, block] of [B.workbench, B.furnace, B.copperTile].entries()) {
+    const i = key(0, 21 + num, 1)
+    a.p.edit = 0
+    b.p.edit = 0
+    a.emit({ t: 'edit', i, b: block, old: 0 })
+    assert.equal(b.log.at(-1).b, block)
+    assert.equal(new Map(snapshot(sql)).get(i), block)
+    b.emit({ t: 'edit', i, b: 0, old: block })
+    assert.equal(a.log.at(-1).b, 0)
+    assert.equal(new Map(snapshot(sql)).get(i), 0)
+  }
 })

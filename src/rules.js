@@ -39,7 +39,15 @@ export const B = Object.freeze({
   pink: 30,
   flow: 31,
   pick: 32,
-  drill: 33
+  drill: 33,
+  workbench: 34,
+  furnace: 35,
+  sandstone: 36,
+  terracotta: 37,
+  copperTile: 38,
+  basalt: 39,
+  crate: 40,
+  charcoal: 41
 })
 export const names = [
   '空気',
@@ -75,15 +83,26 @@ export const names = [
   '桜の葉',
   '滝',
   '石のつるはし',
-  '星のつるはし'
+  '星のつるはし',
+  '作業台',
+  'かまど',
+  '砂岩',
+  '焼き粘土',
+  '磨いた銅',
+  '磨いた玄武岩',
+  '木箱ブロック',
+  '木炭'
 ]
 export const palette = [
   1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 7,
-  31
+  31, 34, 35, 36, 37, 38, 39, 40
 ]
 export const bar = [1, 4, 8, 3, 10, 11, 16, 5, 23]
+export const tool = b => b === B.pick || b === B.drill
+export const placeable = b => palette.includes(b)
 export const recipes = [
   [8, 4, [[4, 1]]],
+  [B.workbench, 1, [[B.board, 4]]],
   [
     32,
     1,
@@ -165,8 +184,12 @@ export const recipes = [
       [2, 2],
       [6, 1]
     ]
-  ]
+  ],
+  [B.furnace, 1, [[B.stone, 8]]],
+  [B.sandstone, 4, [[B.sand, 4]]],
+  [B.crate, 2, [[B.board, 3], [B.log, 1]]]
 ]
+export const handRecipes = recipes.slice(0, 3)
 export const flower = (b) => b >= 21 && b <= 25
 export const wet = (b) => b === 7 || b === 31
 export const solid = (b) => b > 0 && !wet(b) && !flower(b)

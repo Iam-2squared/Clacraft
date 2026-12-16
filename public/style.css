@@ -1337,3 +1337,10 @@ input, select, textarea { font-size: max(16px, 1em); }
 .worldChoices small {display:block;font-weight:650;font-size:.72rem}
 #reticle.animalAim {filter:drop-shadow(0 0 3px #ffb283) drop-shadow(0 1px #351b17)}
 #reticle.animalAim::before,#reticle.animalAim::after {background:#ffb283}
+#station {position:absolute;left:50%;top:calc(50% + 35px);transform:translateX(-50%);min-height:42px;padding-inline:12px;white-space:nowrap}
+.furnace-fuel {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-block:8px;color:inherit;font-weight:700}
+.furnace-fuel select {min-width:0;max-width:70%;font:inherit}
+.furnace-job {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;margin-block:14px}
+.furnace-job img {object-fit:contain;image-rendering:pixelated}
+.furnace progress {width:100%;height:16px;accent-color:#bf663c}
+.furnace .crafts {margin-bottom:10px}

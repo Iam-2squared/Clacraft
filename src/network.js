@@ -16,7 +16,7 @@ export class Room {
     this.dispatch = dispatch
     const url = new URL('/api/room', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.search = new URLSearchParams({ room: code, skin, display: 'kgs' })
+    url.search = new URLSearchParams({ room: code, skin, display: 'kgs', rev: '2' })
     this.url = url
     this.attempts = 0
     this.timeShift = 0

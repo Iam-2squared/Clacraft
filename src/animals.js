@@ -38,3 +38,44 @@ export function animalRay(origin, dir, a, reach = animalReach, padding = 0) {
   const front = Math.max(0, proj - Math.sqrt(q))
   return front <= reach ? front : Infinity
 }
+
+// Walkable neighboring columns in the production survival seed. Flat shares
+// the offsets, but at its own ground level. Each consecutive pair is a
+// cardinal neighbor at the same elevation; no procedural terrain on Workers.
+const patrolOffsets = [
+  [[0,0],[1,0],[2,0],[2,-1]],
+  [[0,0],[1,0],[2,0],[3,0],[3,-1],[4,-1],[4,-2],[3,-2],[2,-2]],
+  [[0,0],[0,1],[0,2],[0,3],[0,4],[-1,4],[-2,4],[-3,4],[-3,3]],
+  [[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-4,1],[-3,1],[-2,1],[-1,1]],
+  [[0,0],[0,-1],[0,-2],[0,-3],[0,-4],[1,-4],[2,-4],[3,-4],[3,-3]],
+  [[0,0],[-1,0],[-2,0],[-3,0],[-4,0],[-4,-1],[-3,-1],[-2,-1],[-1,-1]],
+  [[0,0],[0,1],[0,2],[-1,2],[-2,2],[-2,3],[-3,3],[-3,2],[-4,2]],
+  [[0,0],[-1,0],[-1,-1],[-1,-2],[0,-2],[0,-1],[1,-1],[2,-1],[2,0]],
+  [[0,0],[0,-1],[1,-1],[1,0],[2,0],[3,0],[4,0],[4,1],[4,2]],
+  [[0,0],[1,0],[2,0],[3,0],[4,0],[4,1],[4,2],[4,3],[3,3]],
+  [[0,0],[0,1],[1,1],[2,1],[2,2],[2,3],[2,4],[1,4],[1,3]]
+]
+export const patrolCells = a => patrolOffsets[a.id].map(([x,z]) => [a.x+x,a.z+z])
+const speed = { sheep:1110, pig:920, rabbit:650 }
+const rest = { sheep:2400, pig:1740, rabbit:1000 }
+const mod = (x,y) => ((x%y)+y)%y
+
+// Client rendering and server attack validation use this exact continuous pose.
+export function animalPose(a, now) {
+  const road = a.route
+  if (!road?.length) return {...a, moving:false,yaw:a.id*2.539,hidden:road?.length===0}
+  const [x,z] = road[0]
+  if (road.length===1) return {...a,x,z,moving:false,yaw:a.id*2.539,hidden:false}
+  const stepMs=speed[a.kind]+(a.id%3)*57, idle=rest[a.kind]+(a.id%4)*160
+  const travel=(road.length-1)*stepMs
+  const age=now-Math.max(a.start||0,a.respawn||0)
+  // After respawning, start by grazing at the first safe point.
+  const t=mod(Math.max(0,age)+(a.respawn ? 0 : a.id*1531),2*(idle+travel))
+  const forward=t<idle+travel
+  const phase=forward?t:t-(idle+travel)
+  const d=Math.max(0,phase-idle)/stepMs
+  const i=Math.min(road.length-2,Math.floor(d)), fraction=Math.min(1,d-i)
+  const p=forward?i:road.length-1-i, q=forward?p+1:p-1
+  const [ax,az]=road[p], [bx,bz]=road[q]
+  return {...a,x:ax+(bx-ax)*fraction,z:az+(bz-az)*fraction,yaw:Math.atan2(bx-ax,bz-az),moving:phase>=idle,hidden:false}
+}

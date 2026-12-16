@@ -3,6 +3,7 @@ import { View } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
 import { wordmark, decorate, svg } from './art.js'
 import {
+  B,
   bar,
   canCraft,
   clean,
@@ -12,7 +13,10 @@ import {
   key,
   names,
   palette,
+  placeable,
+  handRecipes,
   recipes,
+  tool,
   solid,
   SHARED_WORLD,
   FLAT_WORLD,
@@ -24,6 +28,7 @@ import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, har
 import { Room } from './network.js'
 import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
+import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
 
 const $ = (s) => document.getElementById(s),
   canvas = $('viewport'),
@@ -307,7 +312,7 @@ function help(back) {
     : [
         ['W A S D ・ マウス', '移動・視点'],
         ['Space ・ Shift', 'ジャンプ・ダッシュ'],
-        ['左クリック / 右クリック', '掘る・攻撃 / 置く・食べる'],
+        ['左クリック / 右クリック', '掘る・攻撃 / 置く・使う・作業台を開く'],
         ['1～9 ・ ホイール', 'アイテム切り替え'],
         ['E ・ T', '持ち物・チャット'],
         ['F ・ Space / C', '飛行・上昇 / 下降'],
@@ -320,6 +325,7 @@ function help(back) {
       rows.map(([k, v]) => '<b>' + k + '</b><span>' + v + '</span>').join('') +
       '</div>' +
       '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>' +
+      '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
       '<button id="done" class="primary">閉じる</button>',
@@ -368,7 +374,8 @@ function connect(world) {
           player: snapshotPlayer(game.p),
           bag: game.bag,
           belt: game.belt,
-          slot: game.slot
+          slot: game.slot,
+          furnace: game.furnace
         })
       joining = false
       pending.clear()
@@ -404,7 +411,7 @@ function connect(world) {
     } else if (m.t === 'leave') {
       view.drop(m.id)
     } else if (m.t === 'move') view.move(m.id, m.pos)
-    else if (m.t === 'animal') view.animal(m.animal)
+    else if (m.t === 'animal') view.animal(m.animal, m.hurt === true)
     else if (m.t === 'chat') chatLine(m.name + '　' + m.text)
     else if (m.t === 'edit' || m.t === 'deny') {
       const own = m.id === room.id && m.t === 'edit'
@@ -461,6 +468,7 @@ function startGame(g) {
     p,
     bag,
     belt,
+    furnace: restoreFurnace(g.furnace),
     name: g.name,
     room: !!room,
     slot: g.slot || 0,
@@ -471,6 +479,7 @@ function startGame(g) {
   if (!game.creative) p.flight = false
   view.setWorld(w, false)
   view.terrain.update(p.x, p.z, [45, 73, 107][opts.quality], 45)
+  $('station').hidden = true
   $('hud').hidden = false
   $('labels').hidden = false
   $('invite').hidden = $('chatBtn').hidden = !room
@@ -546,18 +555,20 @@ function give(b, n) {
     const i = belt.indexOf(b)
     if (i >= 0) belt[i] = 0
     delete bag[b]
-  } else if (b < 32 && !belt.includes(b) && belt.includes(0)) {
+  } else if (placeable(b) && !belt.includes(b) && belt.includes(0)) {
     belt[belt.indexOf(0)] = b
   }
   changed = true
 }
-function inventory(tab = 'bag') {
+function inventory(tab = 'bag', station = null) {
   if (!game) return
   if (pending.size && !game.creative) {
     toast('建築を保存中です')
     return
   }
   const { bag, belt, slot, creative } = game
+  const atBench = Number.isInteger(station) && game.world.blocks[station] === B.workbench
+  const list = atBench ? recipes : handRecipes
   const blocks = creative ? palette : palette.filter((b) => bag[b] > 0)
   const body =
     tab === 'bag'
@@ -588,11 +599,12 @@ function inventory(tab = 'bag') {
             item(bag[33] ? 33 : 32, 28) +
             names[bag[33] ? 33 : 32] +
             ' を自動装備中</div>'
-          : '')
+          : '') +
+        (!creative && bag[B.charcoal] ? '<div class="tools">' + item(B.charcoal, 28) + '木炭 ×' + bag[B.charcoal] + '（燃料）</div>' : '')
       : '<div class="crafts">' +
-        recipes
+        list
           .map(([id, num, ingredients], i) => {
-            const available = canCraft(bag, recipes[i]) && (id < 32 || !bag[id])
+            const available = creative || (canCraft(bag, list[i]) && (!tool(id) || !bag[id]))
             return (
               '<button data-recipe="' +
               i +
@@ -604,9 +616,9 @@ function inventory(tab = 'bag') {
               names[id] +
               (num > 1 ? ' ×' + num : '') +
               '<small>' +
-              ingredients.map(([b, n]) => names[b] + ' ' + (bag[b] || 0) + '/' + n).join('　') +
+              (creative ? '資材不要' : ingredients.map(([b, n]) => names[b] + ' ' + (bag[b] || 0) + '/' + n).join('　')) +
               '</small></span><strong>' +
-              (id >= 32 && bag[id] ? '装備中' : '作る') +
+              (tool(id) && bag[id] ? '装備中' : '作る') +
               '</strong></button>'
             )
           })
@@ -614,15 +626,18 @@ function inventory(tab = 'bag') {
         '</div>'
   show(
     'inventory',
-    '持ち物',
-    (creative
-      ? '<p class="meta">クリエイティブ ・ 資材無制限</p>'
+    atBench ? '作業台' : '持ち物',
+    (atBench
+      ? '<p class="meta">' + (creative ? 'クリエイティブ ・ 資材不要' : '作業台のレシピ') + '</p>'
+      : creative
+        ? '<p class="meta">クリエイティブ ・ 資材無制限</p>'
       : '<div class="row"><button id="bagTab" class="' +
         (tab === 'bag' ? 'primary' : '') +
         '">バッグ</button><button id="craftTab" class="' +
         (tab === 'craft' ? 'primary' : '') +
         '">クラフト</button></div>') +
       body +
+      (!atBench && tab === 'craft' ? '<p class="fine">木の板4枚で作業台を作り、置いて開くと他のレシピを使えます。</p>' : '') +
       '<div class="slots">' +
       belt
         .map(
@@ -641,14 +656,14 @@ function inventory(tab = 'bag') {
     resume
   )
   $('done').onclick = resume
-  if (!creative) {
+  if (!creative && !atBench) {
     $('craftTab').onclick = () => inventory('craft')
     $('bagTab').onclick = () => inventory('bag')
   }
   for (const b of dlg.querySelectorAll('[data-idx]'))
     b.onclick = () => {
       choose(+b.dataset.idx)
-      inventory(tab)
+      inventory(tab, station)
     }
   for (const b of dlg.querySelectorAll('[data-block]'))
     b.onclick = () => {
@@ -657,18 +672,114 @@ function inventory(tab = 'bag') {
     }
   for (const el of dlg.querySelectorAll('[data-recipe]'))
     el.onclick = () => {
-      const [b, n, need] = recipes[el.dataset.recipe]
-      if (!canCraft(bag, recipes[el.dataset.recipe]) || (b >= 32 && bag[b])) return
+      if (atBench && game.world.blocks[station] !== B.workbench) {
+        resume()
+        toast('作業台がなくなりました')
+        return
+      }
+      if (pending.size && !creative) return
+      const recipe = list[el.dataset.recipe]
+      if (!recipe) return
+      const [b, n, need] = recipe
+      if ((!creative && !canCraft(bag, recipe)) || (tool(b) && bag[b])) return
       const scroll = dlg.querySelector('.crafts').scrollTop
-      for (const [id, num] of need) give(id, -num)
-      give(b, n)
+      if (creative && placeable(b)) equip(b)
+      else {
+        if (!creative) for (const [id, num] of need) give(id, -num)
+        give(b, n)
+      }
       renderBelt()
       sound('craft')
       save(true)
-      inventory('craft')
-      dlg.querySelector('.crafts').scrollTop = scroll
-      toast(names[b] + (b >= 32 ? ' を装備しました' : ' ×' + n + ' を作成しました'))
+      inventory('craft', station)
+      const craftList = dlg.querySelector('.crafts')
+      if (craftList) craftList.scrollTop = scroll
+      toast(names[b] + (tool(b) ? ' を装備しました' : ' ×' + n + ' を作成しました'))
     }
+}
+function furnace(station) {
+  if (!game || game.world.blocks[station] !== B.furnace) {
+    resume()
+    toast('かまどがなくなりました')
+    return
+  }
+  if (pending.size && !game.creative) {
+    toast('建築を保存中です')
+    return
+  }
+  const { bag, creative } = game
+  const job = game.furnace
+  let body
+  if (job) {
+    const { input, output, seconds } = smelting[job.index]
+    const ready = !!furnaceOutput(job, Date.now())
+    body = '<div class="furnace-job">' + item(input, 42) + '<span aria-hidden="true">→</span>' + item(output, 42) +
+      '<strong>' + names[output] + '</strong></div><progress id="furnaceProgress" aria-label="精錬の進行度" max="' +
+      (seconds * 1000) + '" value="0"></progress><p class="fine" id="furnaceTime"></p>' +
+      '<button class="primary" id="collectFurnace"' + (ready ? '' : ' disabled') + '>できた品を受け取る</button>'
+  } else {
+    const options = fuels.filter(([id]) => creative || bag[id] > 0)
+    body = '<label for="furnaceFuel" class="furnace-fuel">燃料（1個） <select id="furnaceFuel"' + (!options.length ? ' disabled' : '') + '>' +
+      (!options.length ? '<option>木の板・丸太・木炭が必要</option>' :
+        options.map(([id]) => '<option value="' + id + '">' + names[id] + (creative ? '' : ' ×' + bag[id]) + '</option>').join('')) +
+      '</select></label><div class="crafts">' +
+      smelting.map(({ input, output, seconds }, i) =>
+        '<button data-smelt="' + i + '">' + item(output, 38) + '<span>' + names[output] +
+        '<small>' + names[input] + ' ×1 ・ ' + seconds + '秒</small></span><strong>焼く</strong></button>').join('') + '</div>'
+  }
+  show('furnace', 'かまど', '<p class="meta">' + (creative ? 'クリエイティブ ・ 資材不要' : '材料と燃料を使って精錬') +
+    '</p>' + body + '<p class="fine">精錬は画面を閉じても進みます。できた品は、このワールドのかまどから受け取れます。</p>' +
+    '<button id="done">ゲームに戻る</button>', resume)
+  $('done').onclick = resume
+  if (job) {
+    updateFurnace()
+    $('collectFurnace').onclick = () => {
+      if (game.world.blocks[station] !== B.furnace) return furnace(station)
+      if (pending.size && !creative) return
+      const output = furnaceOutput(game.furnace, Date.now())
+      if (!output) return
+      game.furnace = null
+      if (creative && placeable(output)) equip(output)
+      else give(output, 1)
+      renderBelt()
+      save(true)
+      sound('craft')
+      furnace(station)
+      toast(names[output] + ' を受け取りました')
+    }
+    return
+  }
+  const fuel = $('furnaceFuel')
+  const buttons = [...dlg.querySelectorAll('[data-smelt]')]
+  const refresh = () => {
+    for (const btn of buttons)
+      btn.disabled = !furnaceBatch(bag, +btn.dataset.smelt, +fuel.value, game.furnace, Date.now(), creative)
+  }
+  fuel.onchange = refresh
+  refresh()
+  for (const btn of buttons)
+    btn.onclick = () => {
+      if (game.world.blocks[station] !== B.furnace) return furnace(station)
+      if (pending.size && !creative) return
+      const batch = furnaceBatch(bag, +btn.dataset.smelt, +fuel.value, game.furnace, Date.now(), creative)
+      if (!batch) return
+      for (const [i, quantity] of batch.charges) give(i, -quantity)
+      game.furnace = batch.job
+      renderBelt()
+      save(true)
+      sound('craft')
+      furnace(station)
+    }
+}
+function updateFurnace() {
+  const job = game.furnace, meter = $('furnaceProgress')
+  if (!job || !meter) return
+  const remaining = Math.max(0, job.readyAt - Date.now())
+  const seconds = Math.ceil(remaining / 1000)
+  meter.value = Math.max(0, meter.max - remaining)
+  const status = seconds ? '精錬中 ・ あと' + seconds + '秒' : 'できあがり'
+  if ($('furnaceTime').textContent !== status) $('furnaceTime').textContent = status
+  $('collectFurnace').disabled = !!remaining
 }
 function apply(i, b, own) {
   const world = game.world,
@@ -713,7 +824,11 @@ function swing() {
     { duration: 200 }
   )
 }
-function use() {
+function use(forcePlacement = false) {
+  const station = hit?.b
+  const placingAgainst = forcePlacement || controls.sneak || controls.keys.has('ControlLeft') || controls.keys.has('KeyC')
+  if (!placingAgainst && station === B.workbench) return inventory('craft', hit.i)
+  if (!placingAgainst && station === B.furnace) return furnace(hit.i)
   const b = chosen(),
     p = game.p
   if (!b) return
@@ -741,6 +856,13 @@ function actions(t, dt) {
   const c = controls
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
   $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
+  const stationButton = $('station')
+  const station = hit?.b === B.workbench || hit?.b === B.furnace
+  stationButton.hidden = !station
+  if (station) {
+    const label = names[hit.b] + 'を開く'
+    if (stationButton.textContent !== label) stationButton.textContent = label
+  }
   if (c.single != null && c.single !== hit?.i) {
     c.mine = false
     c.single = null
@@ -750,7 +872,8 @@ function actions(t, dt) {
     c.progress = 0
   }
   if (c.place && t >= c.next) {
-    use()
+    use(mobileClass())
+    if (!active()) return
     c.next = t + 0.245
   } else if (c.mine && hit && t >= c.next && hit.b !== 20 && !pending.has(hit.i)) {
     if (!c.progress) swing()
@@ -887,6 +1010,7 @@ function tick(t, dt) {
     if (input.f || input.s || input.jump || input.sneak || p.vy || oldHP !== p.health) changed = true
     actions(t, dt)
   }
+  if (screen === 'furnace') updateFurnace()
   if (t - lastSave > 5) save()
   hud()
 }
@@ -1106,6 +1230,12 @@ function bind() {
       controls[kind] = false
     }
     el.oncontextmenu = (e) => e.preventDefault()
+  }
+  $('station').onclick = () => {
+    if (!active()) return
+    const station = trace(game.world, game.p, false, game.creative ? 7.4 : 5.8)
+    if (station?.b === B.workbench) inventory('craft', station.i)
+    if (station?.b === B.furnace) furnace(station.i)
   }
   $('fly').onclick = fly
   window.addEventListener('blur', () => {

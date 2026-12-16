@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { key, H, W, R, CHUNK, solid, flower, wet } from './rules.js'
 import { hash } from './world.js'
-import { tileFor } from './tiles.js'
+import { ATLAS_ROWS, tileFor } from './tiles.js'
 
 // Outward normal, lower left, horizontal and vertical unit vectors.
 const planes = [
@@ -133,7 +133,7 @@ export function buildChunk(w, x0, z0, materials) {
               Y = y + start[1] + s * u[1] + t * v[1],
               Z = z + start[2] + s * u[2] + t * v[2]
             batch.xyz.push(X, Y - (b === 7 && Y > y && !wet(w.get(x, y + 1, z)) ? 0.13 : 0), Z)
-            batch.uv.push(((tile & 7) + (s ? 0.997 : 0.003)) / 8, 1 - ((tile >> 3) + (t ? 0.003 : 0.997)) / 5)
+            batch.uv.push(((tile & 7) + (s ? 0.997 : 0.003)) / 8, 1 - ((tile >> 3) + (t ? 0.003 : 0.997)) / ATLAS_ROWS)
             let l = lum
             if (!plant && !bright) {
               const a = opaque(w.get(nx + du * u[0], ny + du * u[1], nz + du * u[2])) ? 1 : 0

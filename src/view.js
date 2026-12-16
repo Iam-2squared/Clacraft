@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, hash } from './world.js'
 import { Terrain, terrainMaterials } from './mesh.js'
 import { solid, wet } from './rules.js'
-import { aliveAnimal, animalKinds, animalRay, animalReach } from './animals.js'
+import { aliveAnimal, animalKinds, animalRay, animalReach, animalPose } from './animals.js'
 
 const cube = new T.BoxGeometry()
 const paint = new Map()
@@ -153,7 +153,8 @@ function bunny() {
 }
 function animalModel(kind) {
   if (kind === 'rabbit') return bunny()
-  const root = new T.Group()
+  const root = new T.Group(), legs=[]
+  root.userData.legs=legs
   const sheep = kind === 'sheep', coat = sheep ? '#fff1d3' : '#f0a4a1', hoof = sheep ? '#62595b' : '#ad7179'
   part(root, 0, sheep ? 0.66 : 0.55, 0, 0.79, 0.66, 1.11, coat)
   part(root, 0, sheep ? 0.83 : 0.59, 0.63, 0.59, 0.53, 0.54, sheep ? '#bdad9d' : coat)
@@ -167,8 +168,12 @@ function animalModel(kind) {
     part(root, k * 0.27, sheep ? 0.83 : 0.9, 0.62, 0.18, sheep ? 0.15 : 0.22, 0.17, sheep ? '#a18b79' : '#e88e91')
     part(root, k * 0.16, sheep ? 0.91 : 0.68, 0.91, 0.061, 0.077, 0.028, '#282333')
     for (const z of [-0.37, 0.39]) {
-      part(root, k * 0.25, 0.23, z, 0.19, 0.43, 0.23, sheep ? '#9c8a7b' : coat)
-      part(root, k * 0.25, 0.09, z, 0.205, 0.14, 0.254, hoof)
+      const leg=new T.Group()
+      leg.position.set(k*0.25,0.43,z)
+      root.add(leg)
+      part(leg, 0, -0.20, 0, 0.19, 0.43, 0.23, sheep ? '#9c8a7b' : coat)
+      part(leg, 0, -0.34, 0, 0.205, 0.14, 0.254, hoof)
+      legs.push({leg,phase:k*(z<0?1:-1)})
     }
   }
   part(root, 0, 0.54, -0.59, 0.15, 0.16, 0.19, coat)
@@ -312,17 +317,18 @@ export class View {
     this.faunaClock = Number.isFinite(serverTime) ? serverTime - Date.now() : 0
     if (Array.isArray(list)) for (const item of list) this.animal(item)
   }
-  animal(item) {
+  animal(item, hurt = false) {
     if (!item || !Number.isInteger(item.id) || item.id < 0 || item.id >= 64 || !Object.hasOwn(animalKinds,item.kind)) return
     const prior = this.fauna.get(item.id)
     if (prior) {
-      prior.flash = performance.now() + 170
+      if (hurt) prior.flash = performance.now() + 170
       prior.state = item
       return
     }
     const entity = animalModel(item.kind)
     entity.visible = false
-    const parts = entity.children.filter(e => e.isMesh && e.name !== 'contact').map(e => [e, e.material])
+    const parts=[]
+    entity.traverse(e=>{if(e.isMesh && e.name!=='contact')parts.push([e,e.material])})
     entity.rotation.y = item.id * 2.539
     this.scene.add(entity)
     this.fauna.set(item.id, { entity, parts, state: item, flash: 0 })
@@ -337,9 +343,9 @@ export class View {
     const origin = this.camera.position.toArray()
     let best = null, dist = Math.min(reach, animalReach)
     for (const e of this.fauna.values()) {
-      const a = e.state
-      if (!aliveAnimal(a, Date.now()+this.faunaClock) || !this.validAnimal(a)) continue
-      const d = animalRay(origin,ray,a,dist)
+      const a = e.state, at=Date.now()+this.faunaClock, pose=animalPose(a,at)
+      if (!aliveAnimal(a,at) || pose.hidden || !this.validAnimal(pose)) continue
+      const d = animalRay(origin,ray,pose,dist)
       if (d < dist) { best = a.id; dist = d }
     }
     return best
@@ -451,16 +457,25 @@ export class View {
       shadow.scale.setScalar(1 - jump * 0.71)
       e.rotation.y += dt * 0.28 * Math.sin(time + i)
     })
-    if (!menu) for (const {entity, parts, state:a, flash} of this.fauna.values()) {
-      const show = aliveAnimal(a, Date.now()+this.faunaClock)
-        && (a.x-x)**2 + (a.z-z)**2 < range**2 && this.validAnimal(a)
-      entity.visible = show
-      if (!show) continue
-      const hop = a.kind === 'rabbit' ? Math.max(0, Math.sin(time*2.9+a.id*3)-0.76)*1.14 : Math.sin(time*2.2+a.id)*0.024+0.024
-      entity.position.set(a.x,a.y+hop,a.z)
-      entity.rotation.y += dt * 0.19 * Math.sin(time*0.7+a.id)
-      entity.getObjectByName('contact').position.y = 0.014 - hop
-      for (const [part, original] of parts) part.material = performance.now() < flash ? hitInk : original
+    if (!menu) {
+      const at=Date.now()+this.faunaClock, uiNow=performance.now()
+      for (const {entity, parts, state:a, flash} of this.fauna.values()) {
+        const p=animalPose(a,at)
+        const show=!p.hidden&&aliveAnimal(a,at)
+          && (p.x-x)**2 + (p.z-z)**2 < range**2 && this.validAnimal(p)
+        entity.visible=show
+        if(!show)continue
+        const legBeat=at*(p.kind==='sheep'?0.013:0.018)+p.id*3
+        const hop=p.kind==='rabbit'
+          ? (p.moving?Math.abs(Math.sin(legBeat*0.8))*0.28:Math.max(0,Math.sin(time*2.3+p.id*3)-0.92)*0.65)
+          : (p.moving?Math.abs(Math.sin(legBeat))*0.045:Math.sin(time*2+p.id)*0.01+0.01)
+        entity.position.set(p.x,p.y+hop,p.z)
+        const turn=Math.atan2(Math.sin(p.yaw-entity.rotation.y),Math.cos(p.yaw-entity.rotation.y))
+        entity.rotation.y+=turn*Math.min(1,dt*8)
+        for(const {leg,phase} of entity.userData.legs??[]) leg.rotation.x=p.moving?Math.sin(legBeat)*phase*0.43:0
+        entity.getObjectByName('contact').position.y=0.014-hop
+        for(const [part,original] of parts)part.material=uiNow<flash?hitInk:original
+      }
     }
     this.dust = this.dust.filter((e) => {
       e.userData.speed.y -= dt * 10

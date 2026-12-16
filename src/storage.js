@@ -32,6 +32,7 @@ export function saveGame(game, player) {
     belt,
     slot,
     phase,
+    furnace: game.furnace ?? null,
     changes: game.room ? [] : [...world.changes]
   })
   if (!ok) return false

@@ -14,7 +14,7 @@ const cookie = t => '__Host-clacraft='+t.repeat(43)
 const result = (id='e',displayName='Ａｏ  太郎🌱') => Response.json({
  token:'q'.repeat(43),expiresAt,member:{id:id.repeat(64),name:'KGSプレイヤー a58510',displayName,attendanceNumber:8,avatar:'private'}
 })
-const room = (token,query, site=origin) => new Request(origin+'/api/room?'+query+(query.includes('display=')?'':'&display=kgs'),{headers:{Origin:site,Upgrade:'websocket',...(token?{Cookie:cookie(token)}:{})}})
+const room = (token,query, site=origin) => new Request(origin+'/api/room?'+query+(query.includes('display=')?'':'&display=kgs')+(query.includes('rev=')?'':'&rev=2'),{headers:{Origin:site,Upgrade:'websocket',...(token?{Cookie:cookie(token)}:{})}})
 const identity = (action, token, body) => new Request(origin+'/api/identity/'+action,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(token?{Cookie:cookie(token)}:{})},body:JSON.stringify(body)})
 function fakeEnv(hops, names = {a:'あお',b:'みどり'}) {
  return {KGS_ORIGIN:'https://kgs.test',KGS_CLACRAFT_INTEGRATION_SECRET:'mock-relay-key',KGS_AUTH:{async fetch(req){
@@ -31,6 +31,7 @@ test('both worlds require authentication and relay only the KGS display name',as
  assert.equal((await worker.fetch(room('a','room='+SHARED_WORLD,'https://wrong.test'),env)).status,403)
  assert.equal((await worker.fetch(room('a','room=SFOO1AAA'),env)).status,404)
  assert.equal((await worker.fetch(room('a','room='+SHARED_WORLD+'&display=old'),env)).status,409)
+ assert.equal((await worker.fetch(room('a','room='+SHARED_WORLD+'&rev=1'),env)).status,409)
  assert.equal(hops.length,0)
  for(const w of [SHARED_WORLD,FLAT_WORLD]){
   assert.equal((await worker.fetch(room('a','room='+w+'&name=Spoof'),env)).status,200)

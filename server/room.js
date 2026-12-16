@@ -1,6 +1,6 @@
 import { R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
-import { initAnimals, animalSnapshot, hitAnimal } from './animals.js'
+import { initAnimals, animalSnapshot, hitAnimal, refreshAnimalRoutes } from './animals.js'
 
 // The adapter supplies an iterable of open peers plus synchronous SQLite operations.
 // All edits for one room are serialized before broadcasting, including to the author.
@@ -33,6 +33,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     id: crypto.randomUUID().slice(0, 12),
     name: options.kgsName || clean(url.searchParams.get('name'), 14) || '旅人',
     kgsName: !!options.kgsName,
+    protocol: options.protocol,
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
     expiresAt,
@@ -56,7 +57,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .filter(Boolean)
       .map(view),
     changes: snapshot(sql),
-    ...(options.animals ? { animals: animalSnapshot(sql, !!options.flat) } : {})
+    ...(options.animals ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
   })
   broadcast(others, { t: 'join', ...view(p) })
 }
@@ -108,9 +109,7 @@ export function receive(ws, data, peers, sql, options = {}) {
       i < W * W * H &&
       (b === 0 || palette.includes(b)) &&
       Number.isInteger(old) &&
-      old >= 0 &&
-      old < 32 &&
-      old !== 20
+      (old === 0 || palette.includes(old))
     if (!valid) {
       ws.close(4002, 'invalid')
       return
@@ -126,10 +125,12 @@ export function receive(ws, data, peers, sql, options = {}) {
       sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b', i, b)
       p.edit = time
       broadcast(peers, { t: 'edit', id: p.id, i, b })
+      if(options.animals) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))
+        broadcast(peers,{t:'animal',animal})
     }
   } else if (m?.t === 'attack' && options.animals) {
     const animal = hitAnimal(sql, p, m.id, !!options.flat, time)
-    if (animal) broadcast(peers, { t:'animal', animal })
+    if (animal) broadcast(peers, { t:'animal', animal, hurt:true })
   } else if (m?.t === 'chat' && time - p.chat > 750) {
     const text = clean(m.text, 100)
     if (text) {
