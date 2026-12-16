@@ -1,0 +1,52 @@
+:root{color-scheme:dark;--edge:#242332;--paper:#fff4d8;--safeTop:max(env(safe-area-inset-top),14px);--safeRight:max(env(safe-area-inset-right),18px);--safeBottom:max(env(safe-area-inset-bottom),16px);--safeLeft:max(env(safe-area-inset-left),18px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+body{font:700 16px/1.5 "Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,"Noto Sans CJK JP",system-ui,sans-serif;user-select:none;-webkit-user-select:none;color:var(--paper);background:#8ecff6;touch-action:none}
+[hidden]{display:none!important}
+button,input,select{font:inherit}
+button{--hi:#fffbed;--bg:#f5e8c9;--low:#c49b71;--ink:#35293a;position:relative;isolation:isolate;cursor:pointer;display:flex;gap:.64em;justify-content:center;align-items:center;color:var(--ink);border:none;outline:none;padding:.68em .8em .88em;background:var(--edge);font-weight:900;letter-spacing:.04em;line-height:1.22;transition:filter .12s,transform .12s;touch-action:manipulation;clip-path:polygon(0 5px,5px 5px,5px 0,calc(100% - 5px) 0,calc(100% - 5px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px));white-space:nowrap}
+button:before{content:"";position:absolute;z-index:-1;inset:3px;background:var(--bg);box-shadow:inset 0 3px var(--hi),inset 3px 0 #ffffff44,inset -3px 0 #28132e1a,inset 0 -5px var(--low);border-radius:2px}
+button svg{width:1.27em;height:1.27em;flex-shrink:0}
+@media(hover:hover){button:enabled:hover{transform:translateY(-2px);filter:brightness(1.09)}}
+button:focus-visible{background:white;filter:brightness(1.08)}
+button:enabled:active{transform:translateY(3px)}
+button:active:before{box-shadow:inset 0 3px var(--low)}
+button:disabled{opacity:.5;cursor:default}
+button.primary,button.blue,button.danger{--ink:white;text-shadow:0 2px 0 #192e4277}
+button.primary{--hi:#b4ef63;--bg:#68b642;--low:#337934}
+button.blue{--hi:#78d1ff;--bg:#398adb;--low:#205599}
+button.danger{--hi:#ffa981;--bg:#d45e40;--low:#943c2e}
+button.square{font-size:17px;width:46px;height:46px;padding:0 0 3px}
+.row{display:flex;gap:12px;align-items:stretch}
+.row>*{flex:1;min-width:0}
+img,canvas{image-rendering:pixelated}
+#viewport,#home,#hud,#shade,#labels,#damage,#loading{position:fixed;inset:0;width:100%;height:100%}
+#viewport{display:block;image-rendering:auto;touch-action:none}
+#home{background:linear-gradient(0deg,#10162940,transparent 19%,transparent 84%,#182c4509),radial-gradient(ellipse at center,transparent 45%,#13223b26 105%);text-align:center}
+.toptools,#rightHud{position:absolute;display:flex;gap:9px;right:var(--safeRight);top:var(--safeTop);filter:drop-shadow(0 3px #18243246)}
+.toptools{z-index:1}
+h1{margin:0;position:absolute;width:min(55vw,91vh,820px);left:50%;transform:translateX(-50%);top:10%;font-weight:900;display:flex;align-items:center;flex-direction:column}
+#logo{width:100%;height:auto;filter:drop-shadow(0 6px 0 #1e24354d)}
+h1 span{display:flex;align-items:center;gap:14px;font-size:clamp(15px,2.53vh,25px);letter-spacing:.32em;padding-left:.32em;color:#fff9db;text-shadow:0 3px #30283b,2px 0 #30283b,-2px 0 #30283b,0 -2px #30283b,0 4px 7px #0d0e2c98;margin-top:-.6em;z-index:1}
+h1 span:before,h1 span:after{content:'';display:block;width:clamp(34px,4vw,66px);height:3px;background:#fff3c4;box-shadow:0 2px #3f3547,0 -1px #3f3547}
+nav{position:absolute;left:50%;top:51%;transform:translateX(-50%);display:grid;gap:clamp(10px,1.5vh,17px);width:min(340px,43vh,82vw);filter:drop-shadow(0 5px 0 #1e17295e) drop-shadow(0 6px 11px #15212d40)}
+nav .play{font-size:clamp(17px,2.7vh,25px);padding-left:2.15em;height:clamp(54px,8.35vh,76px);font-weight:900;letter-spacing:.11em;line-height:1;color:#fff}
+.play svg{position:absolute;left:12%;filter:drop-shadow(0 2px 0 #17283652);width:1.4em;height:1.4em}
+nav .row button{font-size:clamp(15px,2.15vh,20px);height:clamp(46px,6.8vh,62px)}
+.version{position:absolute;bottom:var(--safeBottom);left:var(--safeLeft);color:#fffdf1;font:bold 15px monospace;text-shadow:0 2px #253044,1px 0 #253044,-1px 0 #253044,0 -1px #253044;letter-spacing:.045em}
+#loading{background:linear-gradient(#429ee6,#b3eaff);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;color:#1b3347;letter-spacing:.13em;z-index:90}
+#loading img{width:56px;animation:float 1.1s infinite alternate ease-in-out}
+#loading i{width:135px;height:9px;border:2px solid #1b3347;background:linear-gradient(90deg,#87d446 40%,#fff 40%);background-size:200% 100%;animation:fill 1s infinite alternate linear}
+@keyframes fill{from{background-position:80% 0}to{background-position:0 0}}
+@keyframes float{to{transform:translateY(-8px)}}
+@media(max-aspect-ratio:1/1){
+ h1{width:min(100vw,75vh);top:17%}h1 span{margin-top:.1em}
+ nav{top:48%;width:min(82vw,350px);gap:14px}nav .play{font-size:20px;height:64px}
+ .toptools button{font-size:15px;width:42px;height:42px}
+}
+@media(max-height:585px) and (min-aspect-ratio:1/1){
+ h1{top:2%;width:min(91vh,56vw)}h1 span{font-size:13px;margin-top:-.35em}
+ nav{top:40%;width:min(245px,63vh);gap:7px}nav .play{height:clamp(38px,12.8vh,54px);font-size:clamp(14px,4.15vh,18px)}
+ nav .row{gap:7px}nav .row button{font-size:13px;height:clamp(35px,11.5vh,48px)}
+ button.square{width:38px;height:38px;font-size:14px}
+}
