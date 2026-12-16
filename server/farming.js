@@ -17,7 +17,7 @@ export function isFarmWorld(options) {
 export function occupiedFarmCell(sql,i) {
   return !!Array.from(sql('SELECT i FROM farms WHERE i=? OR i=?',i,cropSoilCell(i)))[0]
 }
-function soilBlock(sql, i, options) {
+export function soilBlock(sql, i, options) {
   const row=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
   if(row) return row.b
   // Farm worlds are either the empty One Block void or the exact flat seed.

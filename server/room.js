@@ -1,3 +1,4 @@
+import { initPastures, pastureSnapshot, feedPasture, removePasture } from './pasture.js'
 import { appearance } from '../src/equipment.js'
 import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
@@ -15,6 +16,7 @@ export function initialize(sql) {
   sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
   initAnimals(sql)
   initFarms(sql)
+  initPastures(sql)
 }
 export const snapshot = (sql) => Array.from(sql('SELECT i,b FROM changes'), (r) => [r.i, r.b])
 export function send(ws, m) {
@@ -69,7 +71,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .filter(Boolean)
       .map(view),
     changes: snapshot(sql),
-    ...(isFarmWorld(options) ? {farms:farmSnapshot(sql)} : {}),
+    ...(isFarmWorld(options) ? {farms:farmSnapshot(sql),pastures:pastureSnapshot(sql)} : {}),
     ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
   })
@@ -119,6 +121,10 @@ export function receive(ws, data, peers, sql, options = {}) {
   } else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
     p.gear=appearance(null,m.items,m.items[5])
     broadcast(peers,{t:'gear',id:p.id,items:p.gear},ws)
+  } else if(m?.t==='feed'&&isFarmWorld(options)){
+    const {pen,...result}=feedPasture(sql,p,m,options,time)
+    if(pen)broadcast(peers,{t:'pasture',i:pen.i,pen})
+    send(ws,{t:'feed-result',i:m.i,...result})
   } else if (m?.t === 'farm' && isFarmWorld(options)) {
     const r = farmAction(sql,p,m,options,time)
     if (r.error) send(ws,{t:'farm-deny',i:m.i,error:r.error,...(r.seconds ? {seconds:r.seconds} : {})})
@@ -182,6 +188,8 @@ export function receive(ws, data, peers, sql, options = {}) {
       send(ws, { t: 'deny', i, b: old, full: true })
     } else {
       sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b', i, b)
+      if(actual===B.trough&&b!==B.trough&&removePasture(sql,i))
+        broadcast(peers,{t:'pasture',i,pen:null})
       p.edit = time
       broadcast(peers, { t: 'edit', id: p.id, i, b })
       if(options.animals && !options.one) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))
