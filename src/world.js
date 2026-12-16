@@ -21,13 +21,14 @@ function noise(x, z, s) {
   )
 }
 export class World {
-  constructor(seed) {
+  constructor(seed, flat = false) {
     this.seed = seed
     this.blocks = new Uint8Array(W * W * H)
     this.heights = new Uint8Array(W * W)
     this.surfaces = new Uint8Array(W * W)
     this.changes = new Map()
-    this.generate()
+    if (flat) this.generateFlat()
+    else this.generate()
   }
   get(x, y, z) {
     return inside(x, y, z) ? this.blocks[key(x, y, z)] : 0
@@ -53,6 +54,14 @@ export class World {
     this.blocks[i] = b
     this.changes.set(i, b)
     this.scan((i % W) - R, (Math.floor(i / W) % W) - R)
+  }
+  generateFlat() {
+    this.blocks.fill(20, 0, W * W)
+    this.blocks.fill(3, W * W, 2 * W * W)
+    this.blocks.fill(2, 2 * W * W, 4 * W * W)
+    this.blocks.fill(1, 4 * W * W, 5 * W * W)
+    this.heights.fill(4)
+    this.surfaces.fill(4)
   }
   generate() {
     const s = this.seed

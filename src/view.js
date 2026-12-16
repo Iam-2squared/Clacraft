@@ -2,7 +2,8 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, hash } from './world.js'
 import { Terrain, terrainMaterials } from './mesh.js'
-import { wet } from './rules.js'
+import { solid, wet } from './rules.js'
+import { aliveAnimal, animalKinds, animalRay, animalReach } from './animals.js'
 
 const cube = new T.BoxGeometry()
 const paint = new Map()
@@ -150,6 +151,34 @@ function bunny() {
   animal.add(shadow)
   return animal
 }
+function animalModel(kind) {
+  if (kind === 'rabbit') return bunny()
+  const root = new T.Group()
+  const sheep = kind === 'sheep', coat = sheep ? '#fff1d3' : '#f0a4a1', hoof = sheep ? '#62595b' : '#ad7179'
+  part(root, 0, sheep ? 0.66 : 0.55, 0, 0.79, 0.66, 1.11, coat)
+  part(root, 0, sheep ? 0.83 : 0.59, 0.63, 0.59, 0.53, 0.54, sheep ? '#bdad9d' : coat)
+  if (sheep) part(root, 0, 1.08, 0.59, 0.7, 0.22, 0.46, '#fcf6e9')
+  else {
+    part(root, 0, 0.5, 0.94, 0.41, 0.23, 0.17, '#fdd1bb')
+    part(root, 0.09, 0.51, 1.03, 0.05, 0.06, 0.025, '#aa676f')
+    part(root, -0.09, 0.51, 1.03, 0.05, 0.06, 0.025, '#aa676f')
+  }
+  for (const k of [-1, 1]) {
+    part(root, k * 0.27, sheep ? 0.83 : 0.9, 0.62, 0.18, sheep ? 0.15 : 0.22, 0.17, sheep ? '#a18b79' : '#e88e91')
+    part(root, k * 0.16, sheep ? 0.91 : 0.68, 0.91, 0.061, 0.077, 0.028, '#282333')
+    for (const z of [-0.37, 0.39]) {
+      part(root, k * 0.25, 0.23, z, 0.19, 0.43, 0.23, sheep ? '#9c8a7b' : coat)
+      part(root, k * 0.25, 0.09, z, 0.205, 0.14, 0.254, hoof)
+    }
+  }
+  part(root, 0, 0.54, -0.59, 0.15, 0.16, 0.19, coat)
+  const shadow = new T.Mesh(shadowShape, shadowInk)
+  shadow.rotation.x = -Math.PI / 2
+  shadow.name = 'contact'
+  root.add(shadow)
+  return root
+}
+const hitInk = colorMat('#f38760')
 export class View {
   constructor(canvas, atlas) {
     this.renderer = new T.WebGLRenderer({
@@ -177,6 +206,8 @@ export class View {
     this.scene.add(this.outline)
     this.players = new Map()
     this.wildlife = []
+    this.fauna = new Map()
+    this.faunaClock = 0
     this.dust = []
     this.quality = 1
     this.scale = 1
@@ -194,6 +225,7 @@ export class View {
     this.camera.updateProjectionMatrix()
   }
   setWorld(w, menu) {
+    this.clearAnimals()
     if (this.terrain) this.terrain.dispose()
     for (const e of [...this.wildlife, ...this.dust]) e.removeFromParent()
     this.wildlife = []
@@ -209,6 +241,7 @@ export class View {
       this.camera.rotation.set(-0.088, 0, 0, 'YXZ')
       this.terrain.update(0, 31, 126, 300, true)
     }
+    if (!menu) return
     for (const [x, z, a] of [
       [-4, 24, 0.72],
       [6, 22, -0.8],
@@ -268,6 +301,48 @@ export class View {
   }
   clear() {
     for (const id of this.players.keys()) this.drop(id)
+    this.clearAnimals()
+  }
+  clearAnimals() {
+    for (const a of this.fauna.values()) a.entity.removeFromParent()
+    this.fauna.clear()
+  }
+  animals(list, serverTime) {
+    this.clearAnimals()
+    this.faunaClock = Number.isFinite(serverTime) ? serverTime - Date.now() : 0
+    if (Array.isArray(list)) for (const item of list) this.animal(item)
+  }
+  animal(item) {
+    if (!item || !Number.isInteger(item.id) || item.id < 0 || item.id >= 64 || !Object.hasOwn(animalKinds,item.kind)) return
+    const prior = this.fauna.get(item.id)
+    if (prior) {
+      prior.flash = performance.now() + 170
+      prior.state = item
+      return
+    }
+    const entity = animalModel(item.kind)
+    entity.visible = false
+    const parts = entity.children.filter(e => e.isMesh && e.name !== 'contact').map(e => [e, e.material])
+    entity.rotation.y = item.id * 2.539
+    this.scene.add(entity)
+    this.fauna.set(item.id, { entity, parts, state: item, flash: 0 })
+  }
+  validAnimal(a) {
+    const x = Math.floor(a.x), z = Math.floor(a.z), above = this.world.get(x,a.y,z)
+    return solid(this.world.get(x,a.y-1,z)) && !solid(above) && !wet(above)
+  }
+  animalTarget(reach = animalReach) {
+    if (this.menu || !(reach > 0)) return null
+    const ray = this.camera.getWorldDirection(new T.Vector3()).toArray()
+    const origin = this.camera.position.toArray()
+    let best = null, dist = Math.min(reach, animalReach)
+    for (const e of this.fauna.values()) {
+      const a = e.state
+      if (!aliveAnimal(a, Date.now()+this.faunaClock) || !this.validAnimal(a)) continue
+      const d = animalRay(origin,ray,a,dist)
+      if (d < dist) { best = a.id; dist = d }
+    }
+    return best
   }
   draw(time, dt, player, hit, phase = 0.42) {
     const cam = this.camera,
@@ -376,6 +451,17 @@ export class View {
       shadow.scale.setScalar(1 - jump * 0.71)
       e.rotation.y += dt * 0.28 * Math.sin(time + i)
     })
+    if (!menu) for (const {entity, parts, state:a, flash} of this.fauna.values()) {
+      const show = aliveAnimal(a, Date.now()+this.faunaClock)
+        && (a.x-x)**2 + (a.z-z)**2 < range**2 && this.validAnimal(a)
+      entity.visible = show
+      if (!show) continue
+      const hop = a.kind === 'rabbit' ? Math.max(0, Math.sin(time*2.9+a.id*3)-0.76)*1.14 : Math.sin(time*2.2+a.id)*0.024+0.024
+      entity.position.set(a.x,a.y+hop,a.z)
+      entity.rotation.y += dt * 0.19 * Math.sin(time*0.7+a.id)
+      entity.getObjectByName('contact').position.y = 0.014 - hop
+      for (const [part, original] of parts) part.material = performance.now() < flash ? hitInk : original
+    }
     this.dust = this.dust.filter((e) => {
       e.userData.speed.y -= dt * 10
       e.position.addScaledVector(e.userData.speed, dt)

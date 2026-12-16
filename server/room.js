@@ -1,11 +1,14 @@
 import { R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
+import { initAnimals, animalSnapshot, hitAnimal } from './animals.js'
+
 // The adapter supplies an iterable of open peers plus synchronous SQLite operations.
 // All edits for one room are serialized before broadcasting, including to the author.
 export function initialize(sql) {
   sql('CREATE TABLE IF NOT EXISTS valley (id INTEGER PRIMARY KEY, sunrise INTEGER NOT NULL)')
   sql('INSERT OR IGNORE INTO valley (id,sunrise) VALUES (1,?)', Date.now())
   sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
+  initAnimals(sql)
 }
 export const snapshot = (sql) => Array.from(sql('SELECT i,b FROM changes'), (r) => [r.i, r.b])
 export function send(ws, m) {
@@ -20,7 +23,7 @@ const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos })
 function broadcast(peers, msg, except) {
   for (const peer of peers) if (peer !== except) send(peer, msg)
 }
-export function join(ws, peers, sql, url, expiresAt) {
+export function join(ws, peers, sql, url, expiresAt, named = false, options = {}) {
   const others = [...peers].filter((p) => p !== ws && p.readyState === 1)
   if (others.length >= MAX_PLAYERS) {
     ws.close(4001, 'full')
@@ -32,6 +35,8 @@ export function join(ws, peers, sql, url, expiresAt) {
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
     expiresAt,
+    named,
+    code:options.code,
     at: Date.now(),
     budget: 40,
     chat: 0,
@@ -48,7 +53,8 @@ export function join(ws, peers, sql, url, expiresAt) {
       .map((o) => o.deserializeAttachment())
       .filter(Boolean)
       .map(view),
-    changes: snapshot(sql)
+    changes: snapshot(sql),
+    ...(options.animals ? { animals: animalSnapshot(sql, !!options.flat) } : {})
   })
   broadcast(others, { t: 'join', ...view(p) })
 }
@@ -56,7 +62,7 @@ export function leave(ws, peers) {
   const p = ws.deserializeAttachment()
   if (p) broadcast(peers, { t: 'leave', id: p.id }, ws)
 }
-export function receive(ws, data, peers, sql) {
+export function receive(ws, data, peers, sql, options = {}) {
   const p = ws.deserializeAttachment()
   if (!p || typeof data !== 'string' || data.length > 512) {
     ws.close(4002, 'invalid')
@@ -119,6 +125,9 @@ export function receive(ws, data, peers, sql) {
       p.edit = time
       broadcast(peers, { t: 'edit', id: p.id, i, b })
     }
+  } else if (m?.t === 'attack' && options.animals) {
+    const animal = hitAnimal(sql, p, m.id, !!options.flat, time)
+    if (animal) broadcast(peers, { t:'animal', animal })
   } else if (m?.t === 'chat' && time - p.chat > 750) {
     const text = clean(m.text, 100)
     if (text) {

@@ -17,20 +17,33 @@
     <div id="home">
       <div class="loginCard">
         <h1><canvas id="logo" width="172" height="44" aria-label="CLACRAFT">CLACRAFT</canvas></h1>
-        <p class="loginIntro">KGSアカウントでログイン</p>
+        <p class="loginIntro" id="loginIntro">KGSアカウントでログイン</p>
         <form id="kgsForm">
           <label>期生<select id="kgsCohort"><option value="202511">11期</option><option value="202612">12期</option></select></label>
           <label>出席番号<input id="kgsNumber" inputmode="numeric" autocomplete="username" required pattern="[0-9]{1,2}" maxlength="2"></label>
           <label>本人用PIN<input id="kgsPin" type="password" inputmode="numeric" autocomplete="current-password" required pattern="[0-9]{4}" maxlength="4"></label>
           <button class="primary" id="kgsSubmit" type="submit">ログイン</button>
         </form>
-        <div id="signedIn" hidden><p id="memberName"></p><button class="primary" id="enterShared">共通ワールドに入る</button><button id="signOut">ログアウト</button></div>
+        <div id="signedIn" hidden>
+          <p id="memberName" aria-live="polite"></p>
+          <form id="nameForm" hidden>
+            <label>プレイヤー名<input id="playerName" placeholder="例：あお" maxlength="14" autocomplete="nickname" required></label>
+            <small>この名前はワールド内でほかのプレイヤーに表示されます。</small>
+            <button class="primary" id="saveName" type="submit">名前を保存</button>
+          </form>
+          <div class="worldChoices" id="worldChoices" hidden>
+            <button class="primary" id="enterSurvival"><span>サバイバル<small>今までのワールド</small></span></button>
+            <button class="blue" id="enterCreative"><span>クリエイティブ<small>平らな地形・ブロック使い放題</small></span></button>
+          </div>
+          <button id="editName">名前を変更</button>
+          <button id="signOut">ログアウト</button>
+        </div>
         <p id="kgsError" role="status"></p>
         <div class="toptools" hidden>
           <button id="sound" aria-label="サウンド" class="square" data-icon="sound"></button><button id="full" aria-label="全画面" class="square" data-icon="full"></button>
         </div>
       </div>
-      <small class="version">v1.0.2</small>
+      <small class="version">v1.0.4</small>
     </div>
     <div id="hud" hidden>
       <div id="stats" class="glass"></div>
@@ -53,7 +66,7 @@
         <div class="stick" id="stick"><div></div></div>
         <button id="up" class="round" aria-label="ジャンプ">▲</button>
         <button id="down" class="round" aria-label="下降">▼</button>
-        <button id="mine" data-icon="pick" class="round" aria-label="掘る"></button>
+        <button id="mine" data-icon="pick" class="round" aria-label="掘る・攻撃"></button>
         <button id="place" class="round" aria-label="置く">＋</button>
         <button id="fly" class="round" aria-label="飛行">飛</button>
       </div>

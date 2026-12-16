@@ -13,9 +13,10 @@ import {
   names,
   palette,
   recipes,
-  seedOf,
   solid,
   SHARED_WORLD,
+  FLAT_WORLD,
+  worldSpec,
   wet,
   MAX_PLAYERS
 } from './rules.js'
@@ -297,7 +298,7 @@ function help(back) {
     ? [
         ['左スティック', '移動'],
         ['右側をスワイプ', '視点を動かす'],
-        ['つるはしを長押し', '掘る・採取'],
+        ['つるはしを押す', '掘る・採取／動物に攻撃'],
         ['＋', '置く・木の実を食べる'],
         ['▲ / ▼', 'ジャンプ・上昇 / 下降'],
         ['飛', '飛行の切り替え'],
@@ -306,7 +307,7 @@ function help(back) {
     : [
         ['W A S D ・ マウス', '移動・視点'],
         ['Space ・ Shift', 'ジャンプ・ダッシュ'],
-        ['左長押し / 右クリック', '掘る / 置く・食べる'],
+        ['左クリック / 右クリック', '掘る・攻撃 / 置く・食べる'],
         ['1～9 ・ ホイール', 'アイテム切り替え'],
         ['E ・ T', '持ち物・チャット'],
         ['F ・ Space / C', '飛行・上昇 / 下降'],
@@ -320,15 +321,15 @@ function help(back) {
       '</div>' +
       '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
-      '<p>ワールドはサーバーに自動保存。KGSにログインした人が同じワールドに参加・編集できます。</p>' +
+      '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
       '<button id="done" class="primary">閉じる</button>',
     back
   )
   $('done').onclick = back
 }
-function connect() {
-  if (!kgsMember || joining || !view) return
-  const code = SHARED_WORLD
+function connect(world) {
+  if (!kgsMember?.name || joining || !view) return
+  const code = world.code
   const saveId = code + ':' + kgsMember.saveKey
   joining = true
   const cancel = () => {
@@ -340,7 +341,7 @@ function connect() {
   show(
     'connecting',
     '接続中',
-    '<p>共通ワールドに参加しています。</p><button id="cancel">キャンセル</button>',
+    '<p>「' + esc(world.title) + '」に参加しています。</p><button id="cancel">キャンセル</button>',
     cancel
   )
   $('cancel').onclick = cancel
@@ -352,9 +353,10 @@ function connect() {
         ...saved,
         peers: m.players.length,
         id: saveId,
-        seed: seedOf(code),
-        name: '共通ワールド',
-        creative: code[0] === 'C',
+        seed: world.seed,
+        flat: world.flat,
+        name: world.title,
+        creative: world.creative,
         changes: m.changes
       }
       if (reconnect)
@@ -368,13 +370,14 @@ function connect() {
       pending.clear()
       view.clear()
       startGame(state)
+      if (m.animals) view.animals(m.animals, m.time)
       if (!reconnect) save(true)
       for (const p of m.players) view.peer(p.id, p)
       room.tick(game.p, now(), true)
       if (location.search) history.replaceState(null, '', location.pathname)
       if (!reconnect) {
         hide()
-        tip(mobileClass() ? '共通ワールドに参加しました' : '画面をクリックして視点を操作 ・ T チャット')
+        tip(mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット')
       } else {
         if (screen === 'inventory') inventory()
         toast('再接続しました')
@@ -383,6 +386,10 @@ function connect() {
       if (game) save(true)
       home()
       if (m.code === 4004 || m.status === 401) setSession(null)
+      if (m.code === 4005 && kgsMember) {
+        const epoch = signInEpoch
+        kgsRequest('verify').then(({member}) => { if (epoch === signInEpoch) setSession(member) }).catch(() => {})
+      }
       $('kgsError').textContent = m.reason
     } else if (m.t === 'lost') {
       pending.clear()
@@ -393,6 +400,7 @@ function connect() {
     } else if (m.t === 'leave') {
       view.drop(m.id)
     } else if (m.t === 'move') view.move(m.id, m.pos)
+    else if (m.t === 'animal') view.animal(m.animal)
     else if (m.t === 'chat') chatLine(m.name + '　' + m.text)
     else if (m.t === 'edit' || m.t === 'deny') {
       const own = m.id === room.id && m.t === 'edit'
@@ -410,7 +418,7 @@ function roster() {
 }
 function invite(back) {
   show(
-    'invite','共通ワールド',
+    'invite',esc(game.name),
     '<p class="meta" id="count"></p><div class="fine" id="members"></div>' +
       '<button class="primary" id="done">ゲームに戻る</button>',
     back
@@ -422,7 +430,7 @@ function startGame(g) {
   hit = null
   controls.next = 0
   controls.single = null
-  const w = new World(g.seed)
+  const w = new World(g.seed, g.flat)
   for (const [i, b] of g.changes || []) w.edit(i, b)
   const p = createPlayer(w, g.player)
   if (room && !g.player && g.peers) {
@@ -728,6 +736,7 @@ function use() {
 function actions(t, dt) {
   const c = controls
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
+  $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
   if (c.single != null && c.single !== hit?.i) {
     c.mine = false
     c.single = null
@@ -754,6 +763,18 @@ function actions(t, dt) {
 }
 function actionStart(kind) {
   if (!active()) return
+  if (kind === 'mine' && room?.online) {
+    const block = trace(game.world, game.p, false, 4)
+    const target = view.animalTarget?.(block?.dist ?? 4)
+    if (Number.isInteger(target)) {
+      controls.mine = false
+      controls.single = null
+      controls.progress = 0
+      room.tick(game.p, now(), true)
+      if (room.send({t:'attack',id:target})) swing()
+      return
+    }
+  }
   controls.single = null
   controls[kind] = true
   if (now() >= controls.next) actions(now(), 0.017)
@@ -797,14 +818,14 @@ function hud() {
   const info =
     (room
       ? room.online
-        ? '共通ワールド  ' + (view.players.size + 1) + '/' + MAX_PLAYERS
+        ? esc(game.name) + '  ' + (view.players.size + 1) + '/' + MAX_PLAYERS
         : '再接続中'
       : p.flight
         ? '飛行中'
         : labelMode(creative)) +
     '　' +
     clock +
-    '<small>XYZ　' +
+    '<small>' + esc(kgsMember?.name || '') + '</small><small>XYZ　' +
     Math.floor(p.x) +
     '　' +
     Math.floor(p.y) +
@@ -1127,17 +1148,29 @@ async function kgsRequest(action, body = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || '認証できませんでした'), {status:res.status})
   return data
 }
+function editPlayerName() {
+  $('nameForm').hidden = false
+  $('worldChoices').hidden = true
+  $('editName').hidden = true
+  $('playerName').value = kgsMember?.name || ''
+  $('playerName').focus()
+}
 function setSession(member) {
   kgsMember = member
   $('kgsForm').hidden = !!member
   $('signedIn').hidden = !member
+  $('loginIntro').textContent = member ? 'ログイン中' : 'KGSアカウントでログイン'
   $('memberName').textContent = member?.name || ''
-  if (member) opts.name = clean(member.name, 14) || 'KGSプレイヤー'
+  $('nameForm').hidden = !member || !!member.name
+  $('worldChoices').hidden = $('editName').hidden = !member?.name
+  if (member?.name) opts.name = member.name
 }
-function enterShared() {
-  if (!kgsMember || room || joining) return
+function enterWorld(code) {
+  if (!kgsMember?.name || room || joining) return
+  const world = worldSpec(code)
+  if (!world) return
   $('kgsError').textContent = ''
-  if (prepareWorld()) connect()
+  if (prepareWorld()) connect(world)
 }
 async function signOut() {
   ++signInEpoch
@@ -1164,8 +1197,26 @@ function boot() {
   decorate()
   updateSound()
   bind()
-  $('enterShared').onclick = enterShared
+  $('enterSurvival').onclick = () => enterWorld(SHARED_WORLD)
+  $('enterCreative').onclick = () => enterWorld(FLAT_WORLD)
   $('signOut').onclick = signOut
+  $('editName').onclick = editPlayerName
+  $('nameForm').onsubmit = async e => {
+    e.preventDefault()
+    if (!kgsMember) return
+    const epoch = signInEpoch
+    $('saveName').disabled = true
+    $('kgsError').textContent = ''
+    try {
+      const {member} = await kgsRequest('profile',{name:$('playerName').value})
+      if (epoch === signInEpoch) {
+        setSession(member)
+        $('enterSurvival').focus()
+      }
+    } catch (err) {
+      if (epoch === signInEpoch) $('kgsError').textContent = err.message
+    } finally { $('saveName').disabled = false }
+  }
   $('kgsForm').onsubmit = async e => {
     e.preventDefault()
     const epoch = ++signInEpoch, submit = $('kgsSubmit'), pin = $('kgsPin')
@@ -1175,14 +1226,14 @@ function boot() {
     pin.value = ''
     try {
       const {member} = await kgsRequest('login', body)
-      if (epoch === signInEpoch) { setSession(member); enterShared() }
+      if (epoch === signInEpoch) { setSession(member) }
     } catch (error) {
       if (epoch === signInEpoch) $('kgsError').textContent = error.message
     } finally { submit.disabled = false }
   }
   const epoch = signInEpoch
   kgsRequest('verify').then(({member}) => {
-    if (epoch === signInEpoch) { setSession(member); enterShared() }
+    if (epoch === signInEpoch) { setSession(member) }
   }).catch(() => {})
 }
 boot()
