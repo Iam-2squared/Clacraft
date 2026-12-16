@@ -1,3 +1,4 @@
+import { gearSpecs } from '../src/expansion.js'
 import { H, key, solid, wet } from '../src/rules.js'
 import { animalAnchors, animalAnchor, aliveAnimal, animalRay, animalDelayMs, animalRespawnMs, patrolCells, animalPose } from '../src/animals.js'
 
@@ -84,7 +85,7 @@ function occludedByEdit(sql, origin, dir, distance) {
   const ids=[...cells]
   return Array.from(sql('SELECT b FROM changes WHERE i IN ('+ids.map(()=>'?').join(',')+')',...ids)).some(r=>solid(r.b))
 }
-export function hitAnimal(sql, player, id, flat, now = Date.now()) {
+export function hitAnimal(sql, player, id, flat, now = Date.now(), held = 0) {
   if (!player.pos || now - (player.attack ?? 0) < animalDelayMs) return null
   const a = animalAnchor(id, flat)
   if (!a) return null
@@ -103,7 +104,8 @@ export function hitAnimal(sql, player, id, flat, now = Date.now()) {
     if(Number.isFinite(dist)&&!occludedByEdit(sql,origin,dir,dist)){hit=true;break}
   }
   if(!hit) return null
-  const hp=Math.max(0,state.hp-1)
+  const blade=Number.isInteger(held)&&gearSpecs[held]?.role==='sword'?gearSpecs[held]:null
+  const hp=Math.max(0,state.hp-(blade?.damage??1))
   const respawn=hp?state.respawn:now+animalRespawnMs
   sql('INSERT INTO fauna (id,hp,respawn) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET hp=excluded.hp,respawn=excluded.respawn', id, hp, respawn)
   player.attack=now

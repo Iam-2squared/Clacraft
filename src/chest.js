@@ -1,4 +1,5 @@
 import { H, W, coords, storableItem } from './rules.js'
+import { retainedWear } from './equipment.js'
 import { stackLimit } from './item-slots.js'
 import { inventoryShape } from './block-shapes.js'
 
@@ -22,7 +23,7 @@ export function restoreChests(data) {
     // item-specific stack limit changes. New transfers obey the limit.
     for (let j = 0; j < chestSlots; j++) {
       const item=record.slots[j], b=inventoryShape(item?.b)
-      if (canStoreChest(b) && Number.isSafeInteger(item?.n) && item.n>0) slots[j]={b,n:item.n}
+      if (canStoreChest(b) && Number.isSafeInteger(item?.n) && item.n>0) slots[j]={b,n:item.n,...retainedWear(item)}
     }
     if (slots.some(Boolean)) result[i]={slots,recover:record.recover === true}
   }
@@ -34,14 +35,14 @@ export function chestDistance(position, i) {
   const [x,y,z] = coords(i)
   return Math.hypot(position.x - x - .5, position.y + 1.5 - y - .5, position.z - z - .5)
 }
-export function chestPut(slots, slot, b, n, limit = chestStackLimit) {
+export function chestPut(slots, slot, b, n, limit = chestStackLimit, source = null) {
   b=inventoryShape(b)
   if (!canStoreChest(b)||!Number.isSafeInteger(n)||n<1||
     !Number.isInteger(slot)||slot<0||slot>=slots.length) return 0
   const target=slots[slot], cap=limit(b)
   if (!Number.isSafeInteger(cap)||cap<1||(target&&target.b!==b)) return 0
   const moved=Math.min(n,Math.max(0,cap-(target?.n??0)))
-  if (moved) slots[slot]={b,n:(target?.n??0)+moved}
+  if (moved) slots[slot]={b,n:(target?.n??0)+moved,...(source?.b===b?retainedWear(source):{})}
   return moved
 }
 export function chestExtract(slots, slot, amount, limit = chestStackLimit) {
@@ -53,7 +54,7 @@ export function chestExtract(slots, slot, amount, limit = chestStackLimit) {
   const n = Math.min(amount,cell.n,cap)
   cell.n -= n
   if (!cell.n) slots[slot] = null
-  return {b:cell.b,n}
+  return {b:cell.b,n,...retainedWear(cell)}
 }
 export function markRecovered(chests, i) {
   if (chests[i]) chests[i].recover = true

@@ -1,3 +1,4 @@
+import { retainedWear, spec } from './equipment.js'
 import { tool } from './rules.js'
 
 export const QUICK_SLOTS = 9
@@ -90,7 +91,7 @@ export function transfer(source,from,target,to,count=Infinity){
   const n=Math.min(wanted,stackLimit(a.b)-(b?.n||0))
   if(!n)return 0
   if(b)b.n+=n
-  else target[to]={b:a.b,n}
+  else target[to]={b:a.b,n,...retainedWear(a,true)}
   a.n-=n
   if(!a.n)source[from]=null
   return n
@@ -100,6 +101,10 @@ export function quickStock(stock,from){
   const s=stock.slots[from]
   if(!s)return 0
   const indices=from<QUICK_SLOTS?order.slice(QUICK_SLOTS):order.slice(0,QUICK_SLOTS)
+  if(tool(s.b)){
+    const empty=indices.find(i=>!stock.slots[i])
+    return empty===undefined?0:moveStock(stock,from,empty)
+  }
   const left=fill(stock,s.b,s.n,indices),moved=s.n-left
   s.n=left
   if(!left)stock.slots[from]=null
@@ -108,11 +113,14 @@ export function quickStock(stock,from){
 export function restoreSlots(data={}){
   const stock=blank()
   if(data.stock?.version===1&&Array.isArray(data.stock.slots)){
+    const worn=new Set()
     for(const [i,s] of data.stock.slots.entries()){
       if(!s||!normalized(s.b,s.n))continue
       if(i>=SLOT_COUNT){overflow(stock,s.b,s.n);continue}
       const n=Math.min(s.n,stackLimit(s.b))
-      stock.slots[i]={b:s.b,n}
+      const part=spec(s.b)?.role
+      stock.slots[i]={b:s.b,n,...retainedWear(s,!worn.has(part))}
+      if(stock.slots[i].worn)worn.add(part)
       overflow(stock,s.b,s.n-n)
     }
     for(const [id,n] of Object.entries(data.stock.overflow||{}))if(normalized(+id,n))overflow(stock,+id,n)

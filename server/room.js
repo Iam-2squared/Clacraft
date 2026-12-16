@@ -1,3 +1,4 @@
+import { appearance } from '../src/equipment.js'
 import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
 import { mineralBonus } from '../src/expansion.js'
@@ -24,7 +25,7 @@ export function send(ws, m) {
       /* disappearing peer */
     }
 }
-const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos })
+const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos, gear:p.gear })
 function broadcast(peers, msg, except) {
   for (const peer of peers) if (peer !== except) send(peer, msg)
 }
@@ -115,6 +116,9 @@ export function receive(ws, data, peers, sql, options = {}) {
       p.pos = a
       broadcast(peers, { t: 'move', id: p.id, pos: a }, ws)
     }
+  } else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===5){
+    p.gear=appearance(null,m.items,m.items[4])
+    broadcast(peers,{t:'gear',id:p.id,items:p.gear},ws)
   } else if (m?.t === 'farm' && isFarmWorld(options)) {
     const r = farmAction(sql,p,m,options,time)
     if (r.error) send(ws,{t:'farm-deny',i:m.i,error:r.error,...(r.seconds ? {seconds:r.seconds} : {})})
@@ -184,8 +188,9 @@ export function receive(ws, data, peers, sql, options = {}) {
         broadcast(peers,{t:'animal',animal})
     }
   } else if (m?.t === 'attack' && options.animals && !options.one) {
-    const animal = hitAnimal(sql, p, m.id, !!options.flat, time)
-    if (animal) broadcast(peers, { t:'animal', animal, hurt:true })
+    const animal = hitAnimal(sql, p, m.id, !!options.flat, time,m.held)
+    if (animal) broadcast(peers, { t:'animal', animal, hurt:true, by:p.id })
+    if(Number.isInteger(m.seq))send(ws,{t:'strike',seq:m.seq,ok:!!animal})
   } else if (m?.t === 'chat' && time - p.chat > 750) {
     const text = clean(m.text, 100)
     if (text) {

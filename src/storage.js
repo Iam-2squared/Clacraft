@@ -34,6 +34,7 @@ export function saveGame(game, player) {
     ...(game.stock ? {stock:game.stock} : {}),
     slot,
     phase,
+    creativeArmor:game.creativeArmor,
     furnace: game.furnace ?? null,
     ...(game.chests ? {chests:game.chests} : {}),
     ...(game.stash ? {stash:game.stash} : {}),
