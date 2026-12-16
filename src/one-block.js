@@ -1,7 +1,7 @@
 import { B, R, coords, key } from './rules.js'
 
-// A center-out lattice keeps early neighbors close enough to bridge between.
-// Two cells per occupied plot are generated; untouched plots remain empty.
+// The original 11-cell address lattice is immutable for existing plots. The
+// server assigns a sparse subset of available addresses with wider spacing.
 export const ONE_Y = 46
 export const ONE_VOID = 22
 const spacing = 11
@@ -11,6 +11,7 @@ for (let z = -extent; z <= extent; z++)
   for (let x = -extent; x <= extent; x++) plots.push([x, z])
 plots.sort((a,b) => (a[0]**2 + a[1]**2) - (b[0]**2 + b[1]**2) || a[1]-b[1] || b[0]-a[0])
 export const ONE_PLOTS = plots.length
+export const ONE_PREFERRED_GAP = 44
 export function onePlot(slot) {
   const p = Number.isInteger(slot) && plots[slot]
   if (!p) return null
@@ -20,6 +21,15 @@ export function onePlot(slot) {
 export function oneSpawn(core) {
   const [x,,z] = coords(core)
   return {x:x+0.5,y:ONE_Y+1.01,z:z+1.5,yaw:0,pitch:-1.08}
+}
+export function adjustedOnePosition(player, one, lastCore) {
+  if (!player || !Number.isInteger(one?.previous) || one.previous === one.i ||
+      (Number.isInteger(lastCore) && lastCore !== one.previous)) return player
+  const old=oneSpawn(one.previous)
+  // Only reset a device saved on its former small starter site. A player
+  // visiting someone else's bridge/build keeps that saved position.
+  return Math.abs(player.x-old.x)<=1.8 && Math.abs(player.z-old.z)<=2.3 &&
+    Math.abs(player.y-old.y)<=5 ? null : player
 }
 export function oneReserved(i) {
   const [x,y,z] = coords(i)

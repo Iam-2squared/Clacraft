@@ -68,7 +68,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .map(view),
     changes: snapshot(sql),
     ...(isFarmWorld(options) ? {farms:farmSnapshot(sql)} : {}),
-    ...(one ? {one:{i:one.i,mined:one.mined},onePlots:publicOnePlots(sql)} : {}),
+    ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
   })
   if (one?.fresh) broadcast(others, {t:'one-plot',i:one.i,pad:one.pad,b:one.b})

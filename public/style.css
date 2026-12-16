@@ -1412,9 +1412,17 @@ input, select, textarea { font-size: max(16px, 1em); }
   .kiln-slot img {width:30px;height:30px}
 }
 
+#shade:has(#dialog.slotInventory) {
+  --safeTop:max(4px,env(safe-area-inset-top));
+  --safeBottom:max(4px,env(safe-area-inset-bottom));
+  --safeLeft:max(6px,env(safe-area-inset-left));
+  --safeRight:max(6px,env(safe-area-inset-right));
+  padding:var(--safeTop) var(--safeRight) var(--safeBottom) var(--safeLeft);
+  touch-action:manipulation;
+}
 /* Physical inventory: a light beveled panel with a separate nine-slot quickbar. */
 #dialog.inventory.slotInventory {
-  width:min(550px,100%); color-scheme:light; color:#282c34; background:#c9cdd3;
+  width:min(550px,100%); max-height:100%; overflow:hidden; touch-action:manipulation; color-scheme:light; color:#282c34; background:#c9cdd3;
   border:3px solid #262c37; border-radius:3px;
   box-shadow:inset 3px 3px #fbfcff,inset -3px -3px #838a94,0 8px #151c2a94;
 }
@@ -1429,7 +1437,7 @@ input, select, textarea { font-size: max(16px, 1em); }
   gap:10px; padding:4px 11px 14px;
 }
 .stock-board {
-  --square:clamp(24px, calc((100vw - 72px) / 9), 46px);
+  --square:clamp(24px, calc((100vw - var(--safeLeft) - var(--safeRight) - 46px) / 9), 46px);
   width:max-content; max-width:100%; display:grid; gap:9px;
 }
 .inventory-top {
@@ -1479,43 +1487,56 @@ input, select, textarea { font-size: max(16px, 1em); }
 #dialog.inventory.slotInventory button.stock-cell:hover,#dialog.inventory.slotInventory button.craft-grid-cell:hover,
 #dialog.inventory.slotInventory button.stock-cell:active,#dialog.inventory.slotInventory button.craft-grid-cell:active {transform:none}
 #gridCraftResult:not(:disabled) {box-shadow:inset 2px 2px #48774e,inset -2px -2px #d9f3d0!important;background:#9db29a!important}
-.stock-actions {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px; min-width:0;}
+.stock-actions {display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:max-content;align-items:center;gap:4px; min-width:0;}
 .stock-actions output {font-weight:750; font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dialog.inventory.slotInventory .stock-actions button {
   min-height:34px;font-size:12px;padding:6px 10px;grid-column:auto;grid-row:auto;
 }
 #splitStack[aria-pressed=true] {--bg:#ffda73;--hi:#fff2af;--low:#b89139;}
-.stock-queue {font-size:12px; color:#303742;border:1px solid #929ba7;padding:4px}
-.stock-queue summary {cursor:pointer;touch-action:manipulation}
-.stock-queue div {display:flex;flex-wrap:wrap;gap:3px;padding-top:4px;max-height:105px;overflow:auto}
-#dialog.inventory.slotInventory .stock-queue button {min-height:34px;font-size:12px;padding:5px;gap:4px}
-.stock-queue img {width:19px;height:auto}
 #bar .bag .stock-alert {color:#ffeb85;font-weight:900;right:2px;top:2px;}
-.stock-recipes {display:none}
-@media (min-width:660px) and (min-aspect-ratio:1/1) {
-  #dialog.inventory.slotInventory.atBench {width:min(748px,100%)}
-  #dialog.inventory.slotInventory.atBench .content {display:grid;grid-template-columns:minmax(135px,1fr) minmax(0,auto);align-items:start;gap:14px}
-  .stock-recipes {display:grid;gap:5px;min-width:0;padding-right:8px;border-right:2px solid #9aa0aa}
-  .stock-recipes h3 {font-size:14px;margin:0}
-  .stock-recipes input {font-size:13px;min-height:36px;max-width:100%;min-width:0;padding:4px 8px}
-  .stock-recipe-list {display:grid;gap:3px;max-height: min(248px,56dvh);overflow:auto;scrollbar-width:thin;touch-action:pan-y}
-  #dialog.inventory.slotInventory .stock-recipe-list button {
-    text-align:left;justify-content:flex-start;min-height:36px;padding:4px 7px;font-size:11px;
-  }
-  .stock-recipe-list button span {overflow:hidden;text-overflow:ellipsis}
-  .stock-recipe-list img {width:20px;height:auto}
+.stock-recipes {
+  position:absolute;inset:42px 4px 4px;z-index:1;display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;gap:6px;padding:7px;
+  background:#c9cdd3;border:2px solid #858d97;
 }
+.stock-drawer-head,.stock-pages {display:flex;gap:6px;align-items:center;justify-content:space-between;min-width:0}
+.stock-drawer-head h3 {margin:0;font-size:13px;white-space:nowrap}
+.stock-drawer-head input {
+  width:100%;min-width:0;min-height:36px;padding:4px 6px;color:#242936;background:#fff;
+  border:2px solid #858d97;font-size:16px;
+}
+.stock-recipe-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:3px;min-height:0}
+#dialog.inventory.slotInventory .stock-recipes button {
+  min-height:34px;min-width:38px;padding:3px 7px;font-size:12px;touch-action:manipulation;
+}
+#dialog.inventory.slotInventory .stock-recipe-list button {text-align:left;justify-content:flex-start;min-height:0;gap:4px}
+.stock-recipe-list button span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stock-recipe-list small {font-size:9px;overflow:hidden;text-overflow:ellipsis}
+.stock-recipe-list img {width:20px;height:auto}
+.stock-empty {grid-column:1/-1;text-align:center;font-size:13px}
+.stock-pages {justify-content:center}
+.stock-pages output {font-size:12px;min-width:52px;text-align:center}
 @media (max-height:460px) and (min-aspect-ratio:1/1) {
-  #dialog.inventory.slotInventory header {min-height:32px}
-  #dialog.inventory.slotInventory #back {width:27px;height:27px;left:8px}
-  #dialog.inventory.slotInventory .content {padding:1px 10px 6px}
-  .stock-board {--square:clamp(25px,8.4dvh,37px);gap:4px}
-  .inventory-top {gap:7px}
-  .inventory-portrait {height:clamp(56px,24dvh,92px)}
+  #dialog.inventory.slotInventory {width:min(700px,100%)}
+  #dialog.inventory.slotInventory header {min-height:30px}
+  #dialog.inventory.slotInventory #back {width:34px;height:28px;left:8px}
+  #dialog.inventory.slotInventory .content {padding:1px 8px 6px}
+  .stock-board {
+    --square:clamp(24px,min(calc((100vw - var(--safeLeft) - var(--safeRight) - 88px)/13),calc((100dvh - var(--safeTop) - var(--safeBottom) - 96px)/4)),46px);
+    display:grid;width:max-content;grid-template-columns:auto auto;gap:4px 8px;align-items:start;
+  }
+  .inventory-top {grid-column:1;grid-row:1/3;display:block}
+  .inventory-top .inventory-portrait {display:none}
+  .stock-grid,.stock-actions {grid-column:2}
+  .stock-actions {grid-column:1/-1}
+  .stock-hotbar {margin-top:1px;padding-top:3px}
   .craft-pad {gap:3px}
   .craft-pad-title {font-size:11px}
-  .stock-hotbar {margin-top:1px;padding-top:3px}
+  .craft-pad-flow {gap:3px}
+  .craft-pad-arrow {font-size:15px}
+  .craft-pad-inputs {gap:2px}
   .stock-actions output {font-size:11px}
+  .stock-recipes {inset:30px 4px 4px;padding:5px}
 }
 
 .chest-storage-grid,.chest-bag-grid {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px}

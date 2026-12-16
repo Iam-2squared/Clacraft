@@ -28,6 +28,7 @@ export function saveGame(game, player) {
   const ok = write('save:' + id, {
     ...info,
     player,
+    ...(Number.isInteger(game.one?.i) ? {oneCore:game.one.i} : {}),
     bag,
     belt,
     ...(game.stock ? {stock:game.stock} : {}),
