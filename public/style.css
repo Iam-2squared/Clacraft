@@ -1307,3 +1307,12 @@ button.round:active {
 /* Keep the game viewport fixed during touch gestures. */
 html, body, #viewport, #hud, #touch, #touch button { touch-action: none; overscroll-behavior: none; }
 input, select, textarea { font-size: max(16px, 1em); }
+
+/* World selector: play actions first, avatar details tucked below. */
+.worldMenu .content { gap: 12px; }
+.worldSub { font-size: 15px; margin: 4px 0 -4px; }
+.worldMenu .recent button span { overflow: hidden; text-overflow: ellipsis; }
+.worldProfile { border-top: 1px solid #69768b88; padding-top: 8px; }
+.worldProfile summary { cursor: pointer; padding-block: 6px; font-weight: 700; }
+.worldProfile[open] label { margin: 8px 0; }
+.joinRow input { min-width: 0; }

@@ -21,7 +21,7 @@ import {
 } from './rules.js'
 import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, hardness } from './player.js'
 import { Room, invitation, makeCode } from './network.js'
-import { read, write, saveGame, discard } from './storage.js'
+import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
 
 const $ = (s) => document.getElementById(s),
@@ -48,7 +48,6 @@ const esc = (t) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
   )
 const labelMode = (c) => (c ? 'クリエイティブ' : '探検')
-const uid = () => crypto.randomUUID()
 const now = () => performance.now() / 1000
 const DAY = 1200
 let view,
@@ -318,13 +317,13 @@ function help(back) {
       '</div>' +
       '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
-      '<p>遊んでいるワールドは自動保存。マルチでは同じルームコードを知っている人が建築を編集できます。</p>' +
+      '<p>ワールドはサーバーに自動保存。同じ招待コードを知っている人が参加・編集できます。</p>' +
       '<button id="done" class="primary">閉じる</button>',
     back
   )
   $('done').onclick = back
 }
-function modeButtons(local) {
+function modeButtons() {
   return (
     '<div class="modes"><button id="creative">' +
     item(1, 48) +
@@ -332,9 +331,7 @@ function modeButtons(local) {
     '<button id="explore">' +
     item(32, 48) +
     '<span>探検<small>採掘・クラフト・体力</small></span></button></div>' +
-    '<button class="primary" id="create">' +
-    (local ? '冒険を始める' : 'ルームを作る') +
-    '</button>'
+    '<button class="primary" id="create">ワールドを作って入る</button>'
   )
 }
 function modes(start) {
@@ -351,96 +348,8 @@ function modes(start) {
   select(true)
   $('create').onclick = () => start(creative)
 }
-function makeWorld(back) {
-  const worlds = read('worlds', [])
-  const name = worlds.length ? '風の谷 ' + (worlds.length + 1) : '風の谷'
-  show(
-    'newWorld',
-    '新しいワールド',
-    '<label class="stack">ワールド名<input id="worldName" maxlength="20" value="' +
-      name +
-      '"></label>' +
-      modeButtons(true) +
-      '<p class="fine">このブラウザに自動保存されます。</p>',
-    back
-  )
-  modes((creative) => {
-    const id = 'solo-' + uid()
-    const w = {
-      id,
-      creative,
-      name: clean($('worldName').value, 20) || name,
-      seed: worlds.length ? seedOf(id) : 217
-    }
-    startGame(w)
-    resume()
-  })
-}
-function worldMenu() {
-  const list = read('worlds', [])
-  if (!list.length) {
-    makeWorld(home)
-    return
-  }
-  show(
-    'worlds',
-    'ひとりで遊ぶ',
-    '<div class="saves">' +
-      list
-        .map(
-          (g, i) =>
-            '<div class="saveRow"><button data-i="' +
-            i +
-            '">' +
-            item(g.creative ? 1 : 32, 40) +
-            '<span>' +
-            esc(g.name) +
-            '<small>' +
-            labelMode(g.creative) +
-            ' ・ ' +
-            new Date(g.updated).toLocaleDateString('ja-JP') +
-            '</small></span></button><button class="erase" data-d="' +
-            i +
-            '" aria-label="削除">×</button></div>'
-        )
-        .join('') +
-      '</div><button class="primary" id="fresh">＋ 新しいワールド</button>',
-    home
-  )
-  $('fresh').onclick = () => makeWorld(worldMenu)
-  for (const b of dlg.querySelectorAll('[data-i]'))
-    b.onclick = () => {
-      const state = read('save:' + list[b.dataset.i].id)
-      if (!state) {
-        toast('保存データが見つかりません')
-        return
-      }
-      startGame(state)
-      resume()
-    }
-  for (const b of dlg.querySelectorAll('[data-d]'))
-    b.onclick = () => {
-      const w = list[b.dataset.d]
-      show(
-        'confirm',
-        'ワールドの削除',
-        '<p>「' +
-          esc(w.name) +
-          '」を削除すると元に戻せません。</p><button id="remove" class="danger">削除する</button>',
-        worldMenu
-      )
-      $('remove').onclick = () => {
-        discard('save:' + w.id)
-        write(
-          'worlds',
-          list.filter((v) => v !== w)
-        )
-        worldMenu()
-      }
-    }
-}
-function multiMenu(code = '') {
-  const list = read('recent', [])
+function worldMenu(code = '') {
+  const list = read('recent', []).filter((w) => w && validRoom(w.id))
   const shared = validRoom(code)
   const shades = ['みかん', '若草', '青', '紫', '赤', '金', '水色', '藍']
   const colors = suits
@@ -456,36 +365,32 @@ function multiMenu(code = '') {
     )
     .join('')
   show(
-    'multiMenu',
-    'マルチプレイ',
-    '<label class="stack">プレイヤー名<input id="nick" maxlength="14" value="' +
-      esc(opts.name) +
-      '"></label>' +
-      '<div class="colors" aria-label="服の色">' +
-      colors +
-      '</div>' +
-      (shared ? '<p class="meta">招待されたルーム ・ ' + labelMode(code[0] === 'C') + '</p>' : '') +
-      '<div class="joinRow"><input id="code" placeholder="ルームコード" aria-label="ルームコード" autocomplete="off" autocapitalize="characters" maxlength="8" value="' +
+    'worldMenu',
+    'ワールドを選ぶ',
+    '<button class="primary" id="host">＋ 新しいワールド</button>' +
+      (shared ? '<p class="meta">招待されたワールド ・ ' + labelMode(code[0] === 'C') + '</p>' : '') +
+      '<div class="joinRow"><input id="code" placeholder="招待コード" aria-label="招待コード" autocomplete="off" autocapitalize="characters" maxlength="8" value="' +
       esc(code) +
       '"><button id="join" class="blue">参加</button></div>' +
-      '<button class="primary" id="host" data-icon="multi">新しいルーム</button>' +
       (list.length
-        ? '<div class="fine">最近のルーム</div><div class="saves recent">' +
+        ? '<h3 class="worldSub">最近のワールド</h3><div class="saves recent">' +
           list
             .map(
               (g) =>
                 '<button data-room="' +
                 esc(g.id) +
-                '">' +
-                esc(g.id) +
+                '"><span>' +
+                esc(g.name || g.id) +
                 '<small>' +
-                labelMode(g.creative) +
-                '</small></button>'
+                esc(g.id) + ' ・ ' + labelMode(g.id[0] === 'C') +
+                '</small></span></button>'
             )
             .join('') +
           '</div>'
         : '') +
-      '<p class="fine">最大8人 ・ 建築はサーバーに自動保存</p>',
+      '<details class="worldProfile"><summary>プレイヤー設定</summary><label class="stack">プレイヤー名<input id="nick" maxlength="14" value="' +
+      esc(opts.name) + '"></label><div class="colors" aria-label="服の色">' + colors +
+      '</div></details><p class="fine">すべてマルチ対応・最大8人。建築は自動保存されます。</p>',
     home
   )
   function updateSkin() {
@@ -507,11 +412,12 @@ function multiMenu(code = '') {
     nick()
     show(
       'host',
-      'ルームを作成',
-      modeButtons(false) + '<p class="fine">作成後に招待リンクをコピーできます。</p>',
-      () => multiMenu(code)
+      '新しいワールド',
+      '<label class="stack">ワールド名（この端末での表示）<input id="worldName" maxlength="20" placeholder="例：風の谷"></label>' +
+      modeButtons() + '<p class="fine">作成後に友達を招待できます。</p>',
+      () => worldMenu(code)
     )
-    modes((c) => connect(makeCode(c), true))
+    modes((c) => connect(makeCode(c), true, clean($('worldName').value, 20)))
   }
   $('join').onclick = () => {
     nick()
@@ -526,7 +432,7 @@ function multiMenu(code = '') {
       connect(b.dataset.room, false)
     }
 }
-function connect(code, host) {
+function connect(code, host, worldName = '') {
   if (!validRoom(code)) {
     toast('英字と数字からなる8文字のコードを入力してください')
     return
@@ -536,7 +442,7 @@ function connect(code, host) {
     room?.close()
     room = null
     joining = false
-    multiMenu(code)
+    worldMenu(code)
   }
   show(
     'connecting',
@@ -554,7 +460,7 @@ function connect(code, host) {
         peers: m.players.length,
         id: code,
         seed: seedOf(code),
-        name: code,
+        name: worldName || saved.name || code,
         creative: code[0] === 'C',
         changes: m.changes
       }
@@ -569,6 +475,7 @@ function connect(code, host) {
       pending.clear()
       view.clear()
       startGame(state)
+      if (!reconnect) save(true)
       for (const p of m.players) view.peer(p.id, p)
       room.tick(game.p, now(), true)
       history.replaceState(null, '', '?room=' + code)
@@ -586,7 +493,7 @@ function connect(code, host) {
     } else if (m.t === 'failed') {
       if (game) save(true)
       home()
-      multiMenu(code)
+      worldMenu(code)
       toast(m.reason, 4500)
     } else if (m.t === 'lost') {
       pending.clear()
@@ -1128,8 +1035,7 @@ function bind() {
     },
     true
   )
-  $('solo').onclick = worldMenu
-  $('multi').onclick = () => multiMenu()
+  $('play').onclick = () => worldMenu()
   $('help').onclick = () => help(home)
   $('config').onclick = () => settings(home)
   $('sound').onclick = () => {
@@ -1343,7 +1249,7 @@ async function boot() {
     view.draw(0, 0)
     $('loading').hidden = true
     const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase()
-    if (validRoom(code)) multiMenu(code)
+    if (validRoom(code)) worldMenu(code)
     requestAnimationFrame(frame)
   } catch (err) {
     console.error(err)
