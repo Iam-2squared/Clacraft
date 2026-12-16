@@ -1,3 +1,4 @@
+import {gearSpecs} from './expansion.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, hash } from './world.js'
@@ -291,6 +292,35 @@ export class View {
     entity.visible = false
     this.players.set(id, { entity, tag, pos: null })
     if (info.pos) this.move(id, info.pos)
+    if(info.gear)this.gear(id,info.gear)
+  }
+  gear(id,ids){
+    const entity=this.players.get(id)?.entity
+    if(!entity)return
+    entity.getObjectByName('equipment')?.removeFromParent()
+    const g=new T.Group()
+    g.name='equipment';entity.add(g)
+    const [head,body,legs,feet,hand]=ids.map(i=>gearSpecs[i])
+    if(head)part(g,0,1.73,-.05,.71,.21,.73,head.color)
+    if(body)part(g,0,.96,0,.625,.48,.39,body.color)
+    for(const side of [-1,1]){
+      if(body)part(g,.37*side,1.13,0,.224,.22,.32,body.color)
+      if(legs)part(g,.15*side,.51,0,.27,.33,.33,legs.color)
+      if(feet)part(g,.15*side,.11,-.014,.28,.215,.39,feet.color)
+    }
+    if(hand){
+      const held=new T.Group();g.add(held)
+      held.position.set(-.46,.76,-.21);held.rotation.x=-.81
+      part(held,0,0,0,.065,.36,.065,'#79462a')
+      if(hand.role==='sword'){
+        part(held,0,.12,0,.27,.055,.095,'#e9ac42')
+        part(held,0,.44,0,.11,.59,.073,hand.color)
+        part(held,0,.77,0,.057,.09,.05,hand.color)
+      }else{
+        part(held,0,.29,0,.064,.46,.064,'#79462a')
+        part(held,0,.49,0,hand.role==='pick'?.45:.22,hand.role==='spade'?.24:.13,.12,hand.color)
+      }
+    }
   }
   move(id, pos) {
     const p = this.players.get(id)

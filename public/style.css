@@ -1545,7 +1545,7 @@ input, select, textarea { font-size: max(16px, 1em); }
   #dialog.inventory.slotInventory .content {padding:0 8px 6px}
   .stock-board {
     --board-height:calc(100dvh - var(--safeTop) - var(--safeBottom));
-    --square:clamp(18px,calc((var(--board-height) - 112px)/6),40px);
+    --square:clamp(18px,calc((var(--board-height) - 115px)/6),40px);
     gap:3px;
   }
   .atBench .stock-board {--square:clamp(17px,calc((var(--board-height) - 114px)/7),38px)}
@@ -1595,3 +1595,9 @@ input, select, textarea { font-size: max(16px, 1em); }
 .chest-header label {font-size:.88rem}
 .chest-header input,.chestRecovery input {min-height:15px}
 .chest-recovery {display:grid;gap:.4rem}
+
+/* These overlays have no effect on the slot or portrait dimensions. */
+.wear,.wear-check{position:absolute;pointer-events:none}
+.wear{height:3px;bottom:10%;left:12%;right:12%;background:linear-gradient(to right,hsl(var(--hue) 84% 57%) var(--dur),#28313f var(--dur));box-shadow:0 0 0 1px #171c2e}
+.wear-check{top:1px;right:2px;font:900 13px/1 system-ui;color:#f9fa9a;text-shadow:1px 1px #242831,-1px 0 #242831}
+#dialog.inventory.slotInventory .recipe-directions p {color:#394553}

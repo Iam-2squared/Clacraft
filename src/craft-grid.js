@@ -1,4 +1,4 @@
-import { patterns as equipmentPatterns } from './expansion.js'
+import { gearSpecs, patterns as equipmentPatterns } from './expansion.js'
 import { B } from './rules.js'
 
 const patterns = new Map([
@@ -79,12 +79,15 @@ export function gridMarkup({cells,size,options,choice=0,selected=-1,draw,names})
     (options.length>1?'<button type="button" id="gridCraftVariant">候補 '+((options[choice]?choice:0)+1)+'/'+options.length+'</button>':'')+
     '</div></section>'
 }
-export function inventoryPortrait(color, gear='') {
+export function inventoryPortrait(color, gear='',worn=[]) {
+  const cuts=['M14 5h32v9H14zM16 14h5v12h-5zM39 14h5v12h-5z','M16 40h28v18H16zM6 38h10v9H6zM44 38h10v9H44z','M18 58h24v6H18zM18 64h10v12H18zM32 64h10v12H32z','M16 76h13v10H16zM31 76h13v10H31z']
+  const armor=cuts.map((d,i)=>gearSpecs[worn[i]]?.armor?'<path d="'+d+'" fill="'+gearSpecs[worn[i]].color+'" stroke="#283342" stroke-width="1"/>':'').join('')
+
   const suit = /^#[\da-f]{6}$/i.test(color) ? color : '#45a86b'
   return '<div class="inventory-portrait" aria-label="自分のキャラクター"><svg viewBox="0 0 60 92" aria-hidden="true" shape-rendering="crispEdges">'+
     '<path fill="#12171f" d="M7 87h46v3H7z"/><path fill="#25283a" d="M18 57h10v23H18zM32 57h10v23H32z"/>'+
     '<path fill="#874a32" d="M16 78h13v8H16zM31 78h13v8H31z"/><path fill="'+suit+'" d="M16 38h28v24H16zM7 39h9v22H7zM44 39h9v22h-9zM17 9h26v25H17z"/>'+
     '<path fill="#1b233866" d="M38 38h6v24h-6zM48 39h5v22h-5zM39 9h4v25h-4z"/><path fill="#ffe67b" d="M13 34h34v6H13z"/>'+
     '<path fill="#ffce94" d="M20 16h20v14H20z"/><path fill="#25283a" d="M23 21h3v5h-3zM34 21h3v5h-3z"/>'+
-    '<path fill="#ffbe42" d="M14 6h32v7H14z"/><path fill="#fff095" d="M14 6h32v2H14z"/></svg>'+gear+'</div>'
+    '<path fill="#ffbe42" d="M14 6h32v7H14z"/><path fill="#fff095" d="M14 6h32v2H14z"/>'+armor+'</svg>'+gear+'</div>'
 }

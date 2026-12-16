@@ -1,3 +1,4 @@
+import { toggleArmor, gearSummary, spec, appearance, armorParts, miningTool, absorb, life, wearOne } from './equipment.js'
 import { World, clamp } from './world.js'
 import { View, suits } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
@@ -15,7 +16,7 @@ import {
   palette,
   blockCategory,
   blockCategories,
-  placeable,
+  placeable,storableItem,
   handRecipes,
   recipes,
   tool,
@@ -88,7 +89,41 @@ let kgsMember = null,
   changed = false,
   firstSaveError = false,
   joining = false
-const pending = new Map(), pendingSlot = new Map()
+const pending = new Map(), pendingSlot = new Map(),pendingWear=new Map()
+let strikeId=0
+function durability(cell){
+  const g=spec(cell?.b)
+  if(!g)return ''
+  const ratio=life(cell)/g.max
+  return '<i class="wear" style="--dur:'+Math.round(ratio*100)+'%;--hue:'+Math.round(ratio*117)+'"></i>'+(cell.worn?'<i class="wear-check">✓</i>':'')
+}
+function chargeWear(key,accepted){
+  const tool=pendingWear.get(key)
+  pendingWear.delete(key)
+  if(!accepted||!tool||game.stock?.slots[tool.i]?.b!==tool.b)return
+  const broken=wearOne(game.stock,tool.i)
+  syncStock()
+  if(broken)toast(names[broken]+' が壊れました')
+  renderBelt()
+  save(true)
+}
+function updateAppearance(){
+  if(!game||!room?.online)return
+  const items=appearance(game.stock,game.creativeArmor,chosen())
+  const code=items.join(',')
+  if(code!==game.wearing&&room.send({t:'gear',items}))game.wearing=code
+}
+function retrieve(slots,j,all){
+  const cell=slots[j]
+  if(!cell)return false
+  const idx=game.stock.slots.indexOf(null)
+  if(tool(cell.b)&&idx<0){toast('持ち物に空きを作ってください');return false}
+  const result=chestExtract(slots,j,all?64:1)
+  if(!result)return false
+  if(tool(result.b)){game.stock.slots[idx]=result;syncStock()}
+  else give(result.b,result.n)
+  return true
+}
 const controls = {
   keys: new Set(),
   f: 0,
@@ -217,7 +252,7 @@ function home() {
   room = null
   joining = false
   game = null
-  pending.clear(); pendingSlot.clear()
+  pending.clear(); pendingSlot.clear();pendingWear.clear()
   release()
   hide()
   clearTimeout(tipTimer)
@@ -355,6 +390,7 @@ function help(back) {
       (game?.one ? '<p><strong>ワンブロック</strong>　自分の目の前のブロックを掘ると、次の資材に変わります。採掘回数に応じて新しい資材が出ます。木の板や石で足場を広げて、近くの人の足場と橋でつなげます。落ちても持ち物はなくなりません。</p>'
         : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
+      '<p><strong>装備</strong>　つるはし・斧・シャベルは採取する素材に合わせて自動で使います。防具は持ち物から選び「装備」。剣は手に持って使います。緑のゲージは残り耐久です。</p>'+
       '<p><strong>農業</strong>　草地から小麦の種、土と草地からラディッシュの種を作れます。種を選び、土に照準を合わせて右クリックか「＋」。育ったら「収穫」。かまどで小麦3個をパンにできます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
@@ -407,14 +443,14 @@ function connect(world) {
           player: snapshotPlayer(game.p),
           bag: game.bag,
           belt: game.belt,
-          stock: game.stock,
+          stock: game.stock,creativeArmor:game.creativeArmor,
           slot: game.slot,
           furnace: game.furnace,
           stash: game.stash,
           chests: game.chests
         })
       joining = false
-      pending.clear(); pendingSlot.clear()
+      pending.clear(); pendingSlot.clear();pendingWear.clear()
       view.clear()
       state.player = adjustedOnePosition(state.player, state.one, reconnect ? game?.one?.i : saved.oneCore)
       startGame(state)
@@ -440,7 +476,7 @@ function connect(world) {
       }
       $('kgsError').textContent = m.reason
     } else if (m.t === 'lost') {
-      pending.clear(); pendingSlot.clear()
+      pending.clear(); pendingSlot.clear();pendingWear.clear()
       toast('接続が切れました。再接続中…', 14000)
     } else if (m.t === 'join') {
       view.peer(m.id, m)
@@ -448,6 +484,8 @@ function connect(world) {
     } else if (m.t === 'leave') {
       view.drop(m.id)
     } else if (m.t === 'move') view.move(m.id, m.pos)
+    else if(m.t==='gear')view.gear(m.id,m.items)
+    else if(m.t==='strike')chargeWear('s'+m.seq,m.ok)
     else if (m.t === 'animal') view.animal(m.animal, m.hurt === true)
     else if (m.t === 'chat') chatLine(m.name + '　' + m.text)
     else if (m.t === 'one-plot' && game?.one) {
@@ -458,16 +496,19 @@ function connect(world) {
         pending.delete(m.i); pendingSlot.delete(m.i)
         if (Number.isInteger(m.mined)) game.one.mined = m.mined
         if (placeable(m.reward)) {
+          chargeWear(m.i,true)
           give(m.reward, 1)
+          if(placeable(m.bonus))give(m.bonus,1)
           renderBelt()
           sound('mine')
-          toast('+1　' + names[m.reward], 850)
+          toast('+1　' + names[m.reward]+(m.bonus?'　＋ '+names[m.bonus]:''), 850)
           save(true)
-        }
+        }else chargeWear(m.i,false)
       }
       apply(m.i, m.b, false)
     } else if (m.t === 'one-deny' && game?.one) {
       pending.delete(m.i); pendingSlot.delete(m.i)
+      chargeWear(m.i,false)
       toast('この場所はみんなの足場を守るため編集できません。')
     } else if (m.t === 'farm' && game?.farms) {
       pending.delete(m.i)
@@ -504,6 +545,7 @@ function connect(world) {
       const own = m.id === room.id && m.t === 'edit'
       const from=own ? pendingSlot.get(m.i) : undefined
       if (own || m.t === 'deny') {pending.delete(m.i); pendingSlot.delete(m.i)}
+      if(own||m.t==='deny')chargeWear(m.i,own)
       apply(m.i, m.b, own, from)
       if (m.t === 'deny' && m.full) toast('このルームの保存上限に達しました')
     }
@@ -564,6 +606,7 @@ function startGame(g) {
     bag,
     belt,
     stock,
+    creativeArmor:appearance(null,g.creativeArmor,0).slice(0,4),
     furnace: restoreFurnace(g.furnace),
     stash: restoreCrate(g.stash),
     chests: restoreChests(g.chests),
@@ -621,7 +664,7 @@ function renderBelt(announce = false) {
           '"><small>' +
           (i + 1) +
           '</small>' +
-          (b ? item(b) + (creative ? '' : '<b>' + stock.slots[i].n + '</b>') : '') +
+          (b ? item(b) + (creative ? '' : tool(b)?durability(stock.slots[i]):'<b>' + stock.slots[i].n + '</b>') : '') +
           '</button>'
       )
       .join('') +
@@ -630,10 +673,11 @@ function renderBelt(announce = false) {
     (overflow ? '<b class="stock-alert">＋</b>' : '<small>E</small>') + '</button>'
   for (const el of $('bar').querySelectorAll('[data-slot]')) el.onclick = () => choose(+el.dataset.slot)
   $('bag').onclick = () => inventory()
+  updateAppearance()
   const b = chosen()
   $('held').innerHTML = b ? item(b, 196) : '<div class="glove"></div>'
   if (announce) {
-    $('itemName').textContent = infoText(b)
+    $('itemName').textContent = infoText(b)+' '+gearSummary(game.stock?.slots[game.slot])
     clearTimeout(selectedNameTimer)
     selectedNameTimer = setTimeout(() => ($('itemName').textContent = ''), 1450)
   }
@@ -706,15 +750,19 @@ function slotInventory(station,ui){
       return '<button type="button" class="stock-cell'+(picked?' grabbed':'')+
         (i===game.slot?' active':'')+'" data-stock-index="'+i+'" aria-pressed="'+picked+
         '" aria-label="'+(i<QUICK_SLOTS?'手持ち':'持ち物')+(j+1)+' '+(s?esc(infoText(s.b))+' '+s.n:'空')+
-        '" title="'+(s?esc(infoText(s.b)):'')+'">'+(s?item(s.b,34)+(s.n>1?'<b>'+s.n+'</b>':''):'')+'</button>'
+        '" title="'+(s?esc(infoText(s.b)):'')+'">'+(s?item(s.b,34)+durability(s)+(s.n>1?'<b>'+s.n+'</b>':''):'')+'</button>'
     }).join('')
   }
   const overflow=Object.entries(stock.overflow).filter(([,n])=>n>0)
   const make=gridRecipes(ui.cells,size,list).filter(({recipe})=>usable(recipe))
   ui.choice=make.length?ui.choice%make.length:0
   const match=make[ui.choice], picked=ui.picked!==null?stock.slots[ui.picked]:null
-  const gear=game.bag[33]?33:game.bag[32]?32:0
-  const label=picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
+  const worn=appearance(stock,game.creativeArmor,chosen())
+  const gear=spec(picked?.b)&&!spec(picked.b).armor?picked.b:worn[4]||miningTool(stock,game.slot,B.stone)?.b
+  const outfit=spec(picked?.b)?.armor&&!creative
+  const detail=gearSummary(picked||stock.slots[game.slot])
+
+  const label=detail?infoText(picked?.b||chosen())+' '+detail:picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
   const drawer=ui.drawer
   const preview=drawer==='recipes'&&Number.isInteger(ui.preview)?list[ui.preview]:null
   const diagram=preview?recipeDiagram(preview,size):null
@@ -736,12 +784,13 @@ function slotInventory(station,ui){
     '<button type="button" id="stockDrawerBack">戻る</button></div>'+
     (preview?previewMarkup:'<div class="stock-recipe-list"></div>'+pager)+'</aside>':''
   show('inventory',atBench?'作業台':'持ち物',
-    '<section class="stock-board"'+(drawer?' inert':'')+'><div class="inventory-top">'+inventoryPortrait(suits[opts.skin],gear?item(gear,34):'')+
+    '<section class="stock-board"'+(drawer?' inert':'')+'><div class="inventory-top">'+inventoryPortrait(suits[opts.skin],gear?item(gear,34):'',worn)+
     gridMarkup({cells:ui.cells,size,options:make,choice:ui.choice,draw:item,names})+'</div>'+
     '<div class="stock-grid" role="group" aria-label="持ち物">'+stockMarkup(QUICK_SLOTS,SLOT_COUNT)+'</div>'+
     '<div class="stock-grid stock-hotbar" role="group" aria-label="手持ち">'+stockMarkup(0,QUICK_SLOTS)+'</div>'+
     '<div class="stock-actions"><output aria-live="polite">'+esc(label)+'</output>'+
     (overflow.length?'<button type="button" id="openStockQueue" aria-label="受け取り待ち">待ち '+overflow.length+'</button>':'')+
+    (outfit?'<button type="button" class="blue" id="wearArmor">'+(picked.worn?'外す':'装備')+'</button>':'')+
     '<button type="button" id="splitStack" aria-pressed="'+ui.half+'" '+(picked?.n>1?'':'disabled')+'>半分</button>'+
     '<button type="button" class="primary" id="done">閉じる</button></div></section>'+drawerMarkup,resume)
   dlg.classList.add('slotInventory')
@@ -764,6 +813,9 @@ function slotInventory(station,ui){
   }
   const select=(i,half=false)=>{
     ui.picked=i;ui.half=half
+  }
+  if($('wearArmor'))$('wearArmor').onclick=()=>{
+    if(toggleArmor(stock,ui.picked))update(true)
   }
   $('splitStack').onclick=()=>{ui.half=!ui.half;update(false,'#splitStack')}
   for(const el of dlg.querySelectorAll('[data-stock-index]')){
@@ -817,7 +869,7 @@ function slotInventory(station,ui){
     if(!recipe||pending.size||!usable(recipe))return
     const [id,n,need]=recipe
     if(creative){
-      if(placeable(id)||cropForSeed(id)||foodHealing(id)){equip(id);stock.slots[game.slot]={b:id,n:stackLimit(id)}}
+      if(storableItem(id)){equip(id);stock.slots[game.slot]={b:id,n:stackLimit(id)}}
     }else{
       for(const [b,count] of need)give(b,-count)
       give(id,n)
@@ -869,7 +921,7 @@ function slotInventory(station,ui){
 }
 function inventory(tab = 'bag', station = null, filters = {}) {
   if (!game) return
-  if (pending.size && !game.creative) {
+  if ((pending.size||pendingWear.size) && !game.creative) {
     toast('建築を保存中です')
     return
   }
@@ -878,7 +930,7 @@ function inventory(tab = 'bag', station = null, filters = {}) {
   const { bag, belt, slot, creative } = game
   const atBench = Number.isInteger(station) && game.world.blocks[station] === B.workbench
   const list = atBench ? recipes : handRecipes
-  const blocks = palette.filter(b => inventoryShape(b) === b && (creative || bag[b] > 0))
+  const blocks=names.flatMap((name,b)=>name&&storableItem(b)&&inventoryShape(b)===b&&(creative||bag[b]>0)?[b]:[])
   const category = tab === 'bag' ? '建材・持ち物' : '作るもの・材料'
   const tools = '<div class="catalog-toolbar"><input id="catalogQuery" type="search" maxlength="48" aria-label="' + category +
     'を検索" placeholder="' + category + 'を検索" autocomplete="off" enterkeyhint="search">' +
@@ -1017,7 +1069,13 @@ function inventory(tab = 'bag', station = null, filters = {}) {
     }
   for (const b of dlg.querySelectorAll('[data-block]'))
     b.onclick = () => {
-      equip(+b.dataset.block)
+      const id=+b.dataset.block,g=spec(id)
+      if(creative&&g?.armor){
+        const index=armorParts.indexOf(g.role)
+        game.creativeArmor[index]=game.creativeArmor[index]===id?0:id
+        toast(names[id]+(game.creativeArmor[index]?' を装備':' を外しました'))
+        changed=true;updateAppearance();save(true)
+      }else equip(id)
       reopen('bag',null)
     }
   for (const el of dlg.querySelectorAll('[data-recipe]'))
@@ -1049,7 +1107,7 @@ const chestReady = i => game && !game.creative && game.world.blocks[i] === B.che
 
 function openChest(i, selected = 0, bulk = false) {
   if (!chestReady(i)) return
-  if (pending.size) { toast('建築を保存中です'); return }
+  if (pending.size||pendingWear.size) { toast('操作を同期中です'); return }
   const gameAtOpen = game
   const { bag, chests } = game
   const record = chests[i] || {slots:emptyChest(),recover:false}
@@ -1085,14 +1143,13 @@ function openChest(i, selected = 0, bulk = false) {
         toast('チェストの保存上限です。ほかのチェストを空にしてください')
         return
       }
-      const n=chestPut(slots,j,selected,Math.min(all?64:1,bag[selected]||0))
+      const index=game.stock.slots.findIndex(s=>s?.b===selected)
+      const n=chestPut(slots,j,selected,Math.min(all?64:1,game.bag[selected]||0),stackLimit,game.stock.slots[index])
       if (!n) { toast('この枠には入りません'); return }
-      give(selected,-n)
+      give(selected,-n,index)
       chests[i]=record
     } else {
-      const result=chestExtract(slots,j,all?64:1)
-      if (!result) return
-      give(result.b,result.n)
+      if(!retrieve(slots,j,all))return
       if (!slots.some(Boolean)) delete chests[i]
     }
     renderBelt()
@@ -1123,9 +1180,7 @@ function openChestRecovery(from = null, bulk = false) {
     const [i,j]=el.dataset.recoverChest.split(':').map(Number), all=$('chestBulk').checked
     const row=game.chests[i]
     if (!row?.recover) return
-    const result=chestExtract(row.slots,j,all?64:1)
-    if (!result) return
-    give(result.b,result.n)
+    if(!retrieve(row.slots,j,all))return
     if (!row.slots.some(Boolean)) delete game.chests[i]
     renderBelt()
     save(true)
@@ -1134,7 +1189,7 @@ function openChestRecovery(from = null, bulk = false) {
 }
 function openCrate(station, bulk = false) {
   if (!game || game.creative || game.world.blocks[station] !== B.crate) return
-  if (pending.size) { toast('建築を保存中です'); return }
+  if (pending.size||pendingWear.size) { toast('操作を同期中です'); return }
   const {bag,stash} = game
   const list = (source, direction) => {
     const entries = Object.entries(source).filter(([id,n])=>crateAccepts(+id) && n > 0)
@@ -1178,7 +1233,7 @@ function furnace(station) {
     toast('かまどがなくなりました')
     return
   }
-  if (pending.size && !game.creative) {
+  if ((pending.size||pendingWear.size) && !game.creative) {
     toast('建築を保存中です')
     return
   }
@@ -1216,7 +1271,7 @@ function furnace(station) {
       const b=furnaceOutput(game.furnace,Date.now())
       if(!b)return
       game.furnace=null
-      if(creative&&placeable(b))equip(b)
+      if(creative&&storableItem(b))equip(b)
       else give(b,1)
       renderBelt()
       save(true)
@@ -1313,6 +1368,7 @@ function edit(i, b) {
     if (room.send({ t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) {
       pending.set(i,b)
       if(b)pendingSlot.set(i,game.slot)
+      else if(!game.creative)pendingWear.set(i,miningTool(game.stock,game.slot,game.world.blocks[i]))
     }
   } else apply(i,b,true,game.slot)
 }
@@ -1426,7 +1482,8 @@ function actions(t, dt) {
     c.next=t+0.35
   } else if (c.mine && hit && t >= c.next && hit.b !== 20 && !pending.has(hit.i)) {
     if (!c.progress) swing()
-    c.progress += game.creative ? 1 : dt / hardness(hit.b, game.bag)
+    const gear=miningTool(game.stock,game.slot,hit.b)
+    c.progress += game.creative ? 1 : dt / Math.max(.065,hardness(hit.b, {})*(gear?.factor||1))
     if (c.progress >= 1) {
       edit(hit.i, 0)
       if (c.single != null) c.mine = false
@@ -1447,7 +1504,11 @@ function actionStart(kind) {
       controls.single = null
       controls.progress = 0
       room.tick(game.p, now(), true)
-      if (room.send({t:'attack',id:target})) swing()
+      const held=chosen(),seq=++strikeId
+      if(room.send({t:'attack',id:target,held,seq})){
+        if(!game.creative&&spec(held)?.role==='sword')pendingWear.set('s'+seq,{b:held,i:game.slot})
+        swing()
+      }
       return
     }
   }
@@ -1552,6 +1613,13 @@ function tick(t, dt) {
     if (before && !p.ground && p.vy > 0) sound('jump')
     if (Math.floor(p.stride / 1.88) !== Math.floor(oldStride / 1.88)) sound('step')
     $('held').style.marginBottom = Math.round(p.bob * 140) + 'px'
+    if(oldHP>p.health && game.stock && p.air>0 && p.y>ONE_VOID && p.hurt>0){
+      const {saved,broken}=absorb(game.stock,oldHP-p.health)
+      p.health+=saved
+      syncStock();renderBelt()
+      if(broken.length)toast(broken.map(b=>names[b]).join('・')+' が壊れました')
+      if(saved){changed=true;save()}
+    }
     if (oldHP > p.health) {
       sound('hurt')
       $('damage').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 520 })
