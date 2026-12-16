@@ -1,10 +1,11 @@
+import { bedSpawn } from './bed.js'
 import { equipArmor, removeArmor, armorIndex, gearSummary, spec, appearance, armorParts, miningTool, absorb, life, wearOne } from './equipment.js'
 import { World, clamp } from './world.js'
 import { View, suits } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
 import { wordmark, decorate, svg } from './art.js'
 import {
-  B,
+  B, isBed,
   bar,
   canCraft,
   clean,
@@ -312,10 +313,18 @@ function pause() {
 }
 function respawn(heal) {
   const hp = game.p.health
-  game.p = createPlayer(game.world)
+  const bed=heal?bedSpawn(game.world,game.bed):null
+  game.p = createPlayer(game.world,bed)
   if (!heal) game.p.health = hp
   changed = true
   save()
+  return !!bed
+}
+function setBed(i){
+  if(!bedSpawn(game.world,i)){toast('ベッドの上に2ブロック分の空間が必要です');return}
+  game.bed=i
+  changed=true
+  if(save(true)){sound('craft');toast('ここを復活地点にしました')}
 }
 function settings(back) {
   show(
@@ -391,6 +400,8 @@ function help(back) {
         : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
       '<p><strong>装備</strong>　道具はホットバーで選んで手に持ったときだけ有効。石にはつるはし、木には斧、土にはシャベル。防具を選んで光る枠に入れ、外すときは装備枠をタップ。盾はキャラの右下。緑のゲージは残り耐久です。</p>'+
+      '<p><strong>ベッド</strong>　作業台で同じ色のフェルト3個と木の板3枚を並べます。置いたベッドを右クリック、または「復活地点にする」。壊れたり上が塞がれたりした場合はスタート地点に戻ります。</p>'+
+      '<p><strong>料理</strong>　小麦を小麦粉にして、かまどでビスケットに。赤い木の実を加熱したジャムと小麦粉で生地を作ると、ベリーパイが焼けます。食べるには手に持ち、右クリックか「＋」。</p>'+
       '<p><strong>農業</strong>　草地から小麦の種、土と草地からラディッシュの種を作れます。種を選び、土に照準を合わせて右クリックか「＋」。育ったら「収穫」。かまどで小麦3個をパンにできます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
@@ -443,7 +454,7 @@ function connect(world) {
           player: snapshotPlayer(game.p),
           bag: game.bag,
           belt: game.belt,
-          stock: game.stock,creativeArmor:game.creativeArmor,
+          stock: game.stock,creativeArmor:game.creativeArmor,bed:game.bed,
           slot: game.slot,
           furnace: game.furnace,
           stash: game.stash,
@@ -606,6 +617,7 @@ function startGame(g) {
     bag,
     belt,
     stock,
+    bed:Number.isInteger(g.bed)&&isBed(w.blocks[g.bed])?g.bed:null,
     creativeArmor:appearance(null,g.creativeArmor,0).slice(0,armorParts.length),
     furnace: restoreFurnace(g.furnace),
     stash: restoreCrate(g.stash),
@@ -769,7 +781,7 @@ function slotInventory(station,ui){
     s=>item(s.b,34)+durability(s),s=>infoText(s.b)+' '+gearSummary(s))
   const detail=gearSummary(picked||stock.slots[game.slot])
 
-  const label=detail?infoText(picked?.b||chosen())+' '+detail:picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
+  const label=detail?infoText(picked?.b||chosen())+' '+detail:(picked||chosen())?infoText(picked?.b||chosen())+(picked?' ×'+picked.n:'')+(foodHealing(picked?.b||chosen())?'　♥＋'+foodHealing(picked?.b||chosen()):''):'枠を選ぶ'
   const drawer=ui.drawer
   const preview=drawer==='recipes'&&Number.isInteger(ui.preview)?list[ui.preview]:null
   const diagram=preview?recipeDiagram(preview,size):null
@@ -1345,6 +1357,11 @@ function apply(i, b, own, fromSlot) {
     old = world.blocks[i]
   if (old === b) return
   world.edit(i, b)
+  if(game.bed===i&&!isBed(b)){
+    game.bed=null
+    save(true)
+    toast('ベッドがなくなったため、復活地点を解除しました')
+  }
   if (old === B.chest && b !== B.chest && game.chests[i]) {
     markRecovered(game.chests,i)
     changed = true
@@ -1434,6 +1451,7 @@ function harvest(i) {
 function use(forcePlacement = false) {
   const station = hit?.b
   const placingAgainst = forcePlacement || sneakPressed()
+  if(!placingAgainst&&isBed(station))return setBed(hit.i)
   if (!placingAgainst && station === B.workbench) return inventory('bag', hit.i)
   if (!placingAgainst && !game.creative && station === B.chest) return openChest(hit.i)
   if (!placingAgainst && station === B.furnace) return furnace(hit.i)
@@ -1481,10 +1499,10 @@ function actions(t, dt) {
   $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
   const stationButton = $('station')
   const crop = isCropBlock(hit?.b)
-  const station = crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
+  const station = isBed(hit?.b) || crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
   stationButton.hidden = !station
   if (station) {
-    const label = crop ? '収穫する' : names[hit.b] + 'を開く'
+    const label = isBed(hit?.b)?(game.bed===hit.i?'復活地点に設定済み':'復活地点にする'):crop ? '収穫する' : names[hit.b] + 'を開く'
     if (stationButton.textContent !== label) stationButton.textContent = label
   }
   if (c.single != null && c.single !== hit?.i) {
@@ -1648,8 +1666,8 @@ function tick(t, dt) {
     }
     if (p.health <= 0) {
       const fell = game.one && p.y < ONE_VOID
-      respawn(true)
-      toast(fell ? '自分の足場に戻りました。持ち物はそのままです。' : 'スタート地点に戻りました。持ち物はそのままです。', 3500)
+      const usedBed=respawn(true)
+      toast(usedBed?'ベッドで復活しました。持ち物はそのままです。':fell ? '自分の足場に戻りました。持ち物はそのままです。' : 'スタート地点に戻りました。持ち物はそのままです。', 3500)
       return
     }
     if (input.f || input.s || input.jump || input.sneak || p.vy || oldHP !== p.health) changed = true
@@ -1894,6 +1912,7 @@ function bind() {
   $('station').onclick = () => {
     if (!active()) return
     const station = trace(game.world, game.p, false, game.creative ? 7.4 : 5.8)
+    if (isBed(station?.b))return setBed(station.i)
     if (station?.b === B.workbench) inventory('bag', station.i)
     if (station?.b === B.furnace) furnace(station.i)
     if (station?.b === B.crate) openCrate(station.i)

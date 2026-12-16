@@ -35,6 +35,7 @@ export function saveGame(game, player) {
     slot,
     phase,
     creativeArmor:game.creativeArmor,
+    ...(Number.isInteger(game.bed)?{bed:game.bed}:{}),
     furnace: game.furnace ?? null,
     ...(game.chests ? {chests:game.chests} : {}),
     ...(game.stash ? {stash:game.stash} : {}),
