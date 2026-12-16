@@ -30,9 +30,11 @@ export function saveGame(game, player) {
     player,
     bag,
     belt,
+    ...(game.stock ? {stock:game.stock} : {}),
     slot,
     phase,
     furnace: game.furnace ?? null,
+    ...(game.chests ? {chests:game.chests} : {}),
     ...(game.stash ? {stash:game.stash} : {}),
     changes: game.room ? [] : [...world.changes]
   })

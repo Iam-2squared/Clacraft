@@ -44,7 +44,18 @@ const entries = [
   [82, 'stairWest', '木の階段', '木材', '#dfa161', 'shape'],
   [83, 'stairNorth', '木の階段', '木材', '#dfa161', 'shape'],
   [84, 'stairSouth', '木の階段', '木材', '#dfa161', 'shape'],
-  [85, 'fence', '木の柵', '木材', '#dfa161', 'shape']
+  [85, 'fence', '木の柵', '木材', '#dfa161', 'shape'],
+  [86, 'farmland', '畑の土', '自然', '#89563d', 'farm'],
+  [87, 'wheatSeed', '小麦の種', '農業・食料', '#d1ba67', 'seed', 'item'],
+  [88, 'radishSeed', 'ラディッシュの種', '農業・食料', '#d89488', 'seed', 'item'],
+  [89, 'wheat', '小麦', '農業・食料', '#f2cb60', 'produce', 'item'],
+  [90, 'radish', 'ラディッシュ', '農業・食料', '#f05b81', 'produce', 'item'],
+  [91, 'bread', 'パン', '農業・食料', '#eeb553', 'produce', 'item'],
+  [92, 'roastRadish', '焼きラディッシュ', '農業・食料', '#cf694c', 'produce', 'item'],
+  [93, 'wheatShoot', '小麦（育成中）', '農業・食料', '#85b454', 'crop', 'crop'],
+  [94, 'wheatCrop', '熟した小麦', '農業・食料', '#edc35c', 'crop', 'crop'],
+  [95, 'radishShoot', 'ラディッシュ（育成中）', '農業・食料', '#6dac5a', 'crop', 'crop'],
+  [96, 'radishCrop', '熟したラディッシュ', '農業・食料', '#e95c77', 'crop', 'crop']
 ]
 export const blocks = Object.freeze(entries.map(Object.freeze))
 export const blockData = Object.freeze(Object.fromEntries(blocks.map(row => [row[0], row])))

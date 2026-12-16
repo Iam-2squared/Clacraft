@@ -39,15 +39,18 @@ export const tint = [
   '#af7445', '#75747c', '#e5c689', '#bf7255', '#d18a54', '#515766', '#aa6e44', '#383842',
   ...blocks.map(row=>row[4])
 ]
+tint[B.chest] = '#bc773a'
 export const ATLAS_ROWS = 16
 const grassSide = 120, logEnd = 121, benchTop = 122, furnaceTop = 123
-const decorativeTiles = [grassSide, logEnd, benchTop, furnaceTop]
+const chestTop = 116
+const decorativeTiles = [grassSide, logEnd, benchTop, furnaceTop, chestTop]
 const textureSeed = { [grassSide]:47, [logEnd]:48, [benchTop]:42, [furnaceTop]:43 }
 export const tileFor = (b, face) =>
   b === B.grass ? (face === 2 ? B.grass : face === 3 ? B.soil : grassSide) :
   b === B.log && (face === 2 || face === 3) ? logEnd :
   b === B.workbench && face === 2 ? benchTop :
   b === B.furnace && (face === 2 || face === 3) ? furnaceTop :
+  b === B.chest && (face === 2 || face === 3) ? chestTop :
   blockData[b]?.[5] === 'shape' ? B.board : b
 const colors = {}
 function shade(hex, f) {
@@ -64,7 +67,7 @@ export function makeAtlas() {
   canvas.height = ATLAS_ROWS * 16
   const c = canvas.getContext('2d')
   c.imageSmoothingEnabled = false
-  for (const b of [...tint.keys()].slice(1).concat(decorativeTiles)) {
+  for (const b of Object.keys(tint).map(Number).filter(Boolean).concat(decorativeTiles)) {
     const u = (b % 8) * 16,
       v = Math.floor(b / 8) * 16
     const px = (x, y, col, w = 1, h = 1) => {
@@ -77,6 +80,50 @@ export function makeAtlas() {
       const steps = Math.max(Math.abs(x2 - x), Math.abs(y2 - y), 1)
       for (let i = 0; i <= steps; i++)
         px(Math.round(x + ((x2 - x) * i) / steps), Math.round(y + ((y2 - y) * i) / steps), col)
+    }
+    if (motif === 'seed') {
+      for(const [x,y] of [[5,5],[9,4],[11,8],[5,10],[8,10],[10,12],[4,8]]) {
+        px(x,y,shade(tint[b],0.72),3,2)
+        px(x,y,tint[b],2,1)
+      }
+      continue
+    }
+    if (motif === 'produce') {
+      if(b===B.wheat) {
+        for(const [x,y] of [[4,4],[8,2],[11,5]]){
+          line(7,14,x,y+2,'#8f723d')
+          for(let j=0;j<4;j++) px(x+(j%2?0:-1),y+j,tint[b],2,1)
+        }
+        px(5,11,'#be8350',6,2)
+      } else if(b===B.bread) {
+        for(let y=3;y<14;y++)for(let x=2;x<14;x++){
+          const n=((x-7.5)/6)**2+((y-8.5)/5.2)**2
+          if(n<=1)px(x,y,shade(tint[b],n>0.72?0.70:y<8?1.13:0.97))
+        }
+        for(const x of [4,7,10])line(x,6,x+1,9,'#fff2be')
+      } else {
+        for(let y=6;y<14;y++)for(let x=2;x<14;x++){
+          const n=((x-7.5)/5)**2+((y-9)/4)**2
+          if(n<=1)px(x,y,shade(tint[b],n>0.70?0.74:x<7?1.15:0.97))
+        }
+        line(8,6,5,3,'#488a50');line(8,6,10,2,'#74ac58');px(6,13,'#dd785b',2,1)
+        if(b===B.roastRadish){line(7,8,5,10,'#9a412b');line(10,8,8,10,'#9a412b')}
+      }
+      continue
+    }
+    if (motif === 'crop') {
+      const ripe=b===B.wheatCrop || b===B.radishCrop
+      const wheat=b===B.wheatCrop || b===B.wheatShoot
+      for(const [x,y] of [[4,ripe?4:9],[8,ripe?2:8],[11,ripe?6:10]]) {
+        line(8,15,x,y,'#557844');line(7,15,x+1,y+1,'#83b749')
+        if(ripe && wheat)for(let j=0;j<5;j++) px(x-(j%2),y+j,j%2===0?'#ebc65b':'#ad8744',2,1)
+        if(!wheat){
+          px(x-1,y,'#6cb24b',3,2);px(x,y-1,'#9fca62',2,2)
+          if(ripe)px(x-1,13,'#d94d70',3,2)
+        }
+      }
+      if(ripe && !wheat){px(6,13,'#f3749a',4,2);px(7,15,'#fed8cb',2,1)}
+      continue
     }
     if (flower(b)) {
       for (let a = 0; a < (b === 25 ? 9 : b === 22 ? 6 : 3); a++) {
@@ -175,6 +222,21 @@ export function makeAtlas() {
               : x === 3 || x === 12 || y === 3 || y === 12
                 ? '#ff9b2e'
                 : '#fff983'
+        if (b === chestTop) {
+          const rim = Math.min(x,y,15-x,15-y)
+          col = rim < 1 ? '#683817' : rim === 1 ? '#dc9953' : '#b8773e'
+          if (rim > 1 && (x % 5 === 0 || y % 6 === 1)) f *= .84
+        }
+        if (b === B.chest) {
+          col = y <= 3 ? '#ba7636' : '#a65e2d'
+          f *= x === 0 || x === 15 || y === 0 || y === 15 ? 0.6 : y === 1 || x === 1 ? 1.25 : 1
+          if (y === 5) col = '#59321b'
+          if (y > 5 && y % 4 === 1) f *= 0.83
+          if (x >= 6 && x <= 9 && y >= 4 && y <= 9) {
+            col = x === 6 || y === 4 ? '#f5cf74' : y === 9 || x === 9 ? '#764714' : '#d8a13d'
+            if (x === 7 && y >= 7) col = '#59321b'
+          }
+        }
         if (b === B.workbench || b === B.crate) {
           const frame = x < 2 || x > 13 || y < 2 || y > 13
           col = frame ? '#a0663c' : '#c88e52'
@@ -278,6 +340,7 @@ export function makeAtlas() {
           else f *= diag===3 ? 0.63 : 0.98+0.2*m
         }
         if (motif === 'fleck') f *= q>0.84 ? 1.19 : q<0.13 ? 0.70 : 1
+        if (motif === 'farm') f *= x%4===0 ? 0.58 : x%4===1 ? 1.16 : 0.86+0.15*m
         if (motif === 'rib') f *= x%4===0 || y===0 || y===15 ? 0.67 : x%4===1 ? 1.14 : 0.99
         px(x, y, col.startsWith('rgba(') ? col : shade(col, f))
       }
@@ -308,7 +371,7 @@ export function icon(atlas, b, size = 48) {
     side(tileFor(b,0),[1.125*w,0.54*w,0,1.22*h,...p(x0,z1)],0.11)
     side(tileFor(b,1),[1.125*d,-0.54*d,0,1.22*h,...p(x1,z1)],0.32)
   }
-  if (flower(b) || tool(b) || b === B.charcoal) side(b,[2.3,0,0,2.3,2,2],0)
+  if (flower(b) || tool(b) || b === B.charcoal || blockData[b]?.[6] === 'item') side(b,[2.3,0,0,2.3,2,2],0)
   else if (b === B.slab) box(0,0,0,1,0.5,1)
   else if (b >= B.stair && b <= B.stairSouth) {
     box(0,0,0,1,0.5,1)

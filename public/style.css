@@ -1388,3 +1388,148 @@ input, select, textarea { font-size: max(16px, 1em); }
 .crate-columns button:disabled {opacity:.48}
 .crate-columns section {min-width:0;max-height:42dvh;overflow:auto;touch-action:pan-y;display:grid;gap:4px}
 .catalog-toolbar select { min-width:72px; width:auto; min-height:38px; max-width:100%; padding-inline:7px; }
+
+/* The kiln reads like a three-slot machine on phones as well as desktop. */
+.kiln-board {display:grid;grid-template-columns:max-content minmax(34px,1fr) max-content;max-width:274px;width:100%;margin:auto;align-items:center;justify-content:center;gap:13px;color:#fff1d9}
+.kiln-feed,.kiln-result,.kiln-slot-holder {display:grid;justify-items:center;gap:4px}
+.kiln-slot-holder>span,.kiln-result>span {font-size:.8rem;font-weight:800}
+.kiln-slot {width:56px;height:56px;padding:0!important;display:grid;place-items:center;position:relative;background:#202938;border:2px solid #121923;box-shadow:inset -2px -2px #8d97a066;isolation:isolate;color:#c4cbd3;min-height:unset!important}
+.kiln-slot img {display:block;pointer-events:none;image-rendering:pixelated}
+.kiln-slot b {position:absolute;right:4px;bottom:1px;font-size:.75rem;color:white;text-shadow:1px 1px #161a22}
+.kiln-slot select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;z-index:2}
+.kiln-slot:focus-within {outline:2px solid #f6cc6b;outline-offset:2px}
+.kiln-slot:before {display:none}
+#collectFurnace:not(:disabled) {border-color:#f4b350}
+#collectFurnace:disabled {opacity:.7}
+.kiln-arrow {text-align:center;color:#e0a464;font-size:2.3rem;line-height:1}
+.kiln-flame {width:18px;height:20px;display:grid;place-items:center}
+.kiln-flame i {display:block;width:12px;height:14px;background:#566171;transform:rotate(45deg);border-radius:65% 30% 50% 55%}
+.kiln-flame.lit i {background:#ffaa4e;box-shadow:0 0 12px #ff7c46aa}
+.kiln-result #furnaceProgress {width:82px;margin-top:3px}
+.kiln-status {text-align:center;margin:4px 0}
+@media (max-height:510px) and (min-aspect-ratio:1/1) {
+  .kiln-slot {width:45px;height:45px}
+  .kiln-slot img {width:30px;height:30px}
+}
+
+/* Physical inventory: a light beveled panel with a separate nine-slot quickbar. */
+#dialog.inventory.slotInventory {
+  width:min(550px,100%); color-scheme:light; color:#282c34; background:#c9cdd3;
+  border:3px solid #262c37; border-radius:3px;
+  box-shadow:inset 3px 3px #fbfcff,inset -3px -3px #838a94,0 8px #151c2a94;
+}
+#dialog.inventory.slotInventory header {
+  min-height:42px; border:0; box-shadow:none;
+}
+#dialog.inventory.slotInventory h2 {
+  color:#242936; text-shadow:1px 1px #f0f2f5; line-height:1.15; font-size:17px;
+}
+#dialog.inventory.slotInventory .content {
+  display:flex; align-items:center; height:auto; max-height:none; width:100%;
+  gap:10px; padding:4px 11px 14px;
+}
+.stock-board {
+  --square:clamp(24px, calc((100vw - 72px) / 9), 46px);
+  width:max-content; max-width:100%; display:grid; gap:9px;
+}
+.inventory-top {
+  display:grid; grid-template-columns:minmax(46px,.78fr) minmax(0,1.8fr);
+  align-items:center; gap:12px; width:100%;
+}
+.inventory-portrait {
+  position:relative; min-width:0; height:clamp(88px,24vh,126px); display:grid; place-items:center;
+  background:linear-gradient(135deg,#2c3a48,#181f2b); border:2px solid #697582;
+  box-shadow:inset 2px 2px #192535,1px 1px #f5f6fa;
+}
+.inventory-portrait svg { height:94%; width:auto; max-width:92%; }
+.inventory-portrait img {
+  position:absolute; right:6%; bottom:17%; width:min(35%,35px); height:auto;
+  transform:rotate(-14deg); filter:drop-shadow(1px 2px #17213087);
+}
+.craft-pad { display:grid;align-content:center;gap:5px; min-width:0 }
+.craft-pad-title {font-size:13px; font-weight:900}
+.craft-pad-flow {display:flex;align-items:center;gap:7px; min-width:0}
+.craft-pad-inputs {display:grid;grid-template-columns:repeat(var(--craft-size),var(--square));gap:3px}
+.craft-pad-arrow {font-size:20px;color:#555c67;line-height:1}
+.craft-pad-tools {display:flex;flex-wrap:wrap;gap:3px}
+#dialog.inventory.slotInventory #recipeBook,#dialog.inventory.slotInventory #gridCraftVariant {
+  min-height:28px;font-size:11px;padding:5px 9px;
+}
+.stock-grid {
+  display:grid;grid-template-columns:repeat(9,var(--square));gap:2px;width:max-content;max-width:100%;
+}
+.stock-hotbar {margin-top:3px;padding-top:6px;border-top:2px solid #989da6}
+#dialog.inventory.slotInventory .stock-cell,#dialog.inventory.slotInventory .craft-grid-cell {
+  min-height:0;min-width:0;width:var(--square);height:var(--square); padding:2px;
+  border:0;clip-path:none;background:#8c929a;color:#fff;
+  box-shadow:inset 2px 2px #4c535e,inset -2px -2px #eceef2;touch-action:manipulation;
+}
+#dialog.inventory.slotInventory .stock-cell:before,#dialog.inventory.slotInventory .craft-grid-cell:before {display:none}
+#dialog.inventory.slotInventory .stock-cell img,#dialog.inventory.slotInventory .craft-grid-cell img {width:79%;height:auto;max-height:85%;object-fit:contain}
+#dialog.inventory.slotInventory .stock-cell b,#dialog.inventory.slotInventory .craft-grid-cell b {
+  position:absolute;right:3px;bottom:1px;font:800 clamp(9px,2vw,13px)/1.15 monospace;
+  color:#fff;text-shadow:1px 1px #141923,0 1px #141923,1px 0 #141923;pointer-events:none;
+}
+#dialog.inventory.slotInventory button.stock-cell.active {box-shadow:inset 0 0 0 2px #e8ead2,inset 0 0 0 3px #535a57}
+#dialog.inventory.slotInventory button.stock-cell.grabbed {
+  background:#b9ac68;box-shadow:inset 0 0 0 2px #ffe17c,inset 0 0 0 4px #88763d;
+}
+#dialog.inventory.slotInventory button.stock-cell:focus-visible,
+#dialog.inventory.slotInventory button.craft-grid-cell:focus-visible {outline:2px solid #244e85;outline-offset:-2px}
+#dialog.inventory.slotInventory button.stock-cell:hover,#dialog.inventory.slotInventory button.craft-grid-cell:hover,
+#dialog.inventory.slotInventory button.stock-cell:active,#dialog.inventory.slotInventory button.craft-grid-cell:active {transform:none}
+#gridCraftResult:not(:disabled) {box-shadow:inset 2px 2px #48774e,inset -2px -2px #d9f3d0!important;background:#9db29a!important}
+.stock-actions {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px; min-width:0;}
+.stock-actions output {font-weight:750; font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dialog.inventory.slotInventory .stock-actions button {
+  min-height:34px;font-size:12px;padding:6px 10px;grid-column:auto;grid-row:auto;
+}
+#splitStack[aria-pressed=true] {--bg:#ffda73;--hi:#fff2af;--low:#b89139;}
+.stock-queue {font-size:12px; color:#303742;border:1px solid #929ba7;padding:4px}
+.stock-queue summary {cursor:pointer;touch-action:manipulation}
+.stock-queue div {display:flex;flex-wrap:wrap;gap:3px;padding-top:4px;max-height:105px;overflow:auto}
+#dialog.inventory.slotInventory .stock-queue button {min-height:34px;font-size:12px;padding:5px;gap:4px}
+.stock-queue img {width:19px;height:auto}
+#bar .bag .stock-alert {color:#ffeb85;font-weight:900;right:2px;top:2px;}
+.stock-recipes {display:none}
+@media (min-width:660px) and (min-aspect-ratio:1/1) {
+  #dialog.inventory.slotInventory.atBench {width:min(748px,100%)}
+  #dialog.inventory.slotInventory.atBench .content {display:grid;grid-template-columns:minmax(135px,1fr) minmax(0,auto);align-items:start;gap:14px}
+  .stock-recipes {display:grid;gap:5px;min-width:0;padding-right:8px;border-right:2px solid #9aa0aa}
+  .stock-recipes h3 {font-size:14px;margin:0}
+  .stock-recipes input {font-size:13px;min-height:36px;max-width:100%;min-width:0;padding:4px 8px}
+  .stock-recipe-list {display:grid;gap:3px;max-height: min(248px,56dvh);overflow:auto;scrollbar-width:thin;touch-action:pan-y}
+  #dialog.inventory.slotInventory .stock-recipe-list button {
+    text-align:left;justify-content:flex-start;min-height:36px;padding:4px 7px;font-size:11px;
+  }
+  .stock-recipe-list button span {overflow:hidden;text-overflow:ellipsis}
+  .stock-recipe-list img {width:20px;height:auto}
+}
+@media (max-height:460px) and (min-aspect-ratio:1/1) {
+  #dialog.inventory.slotInventory header {min-height:32px}
+  #dialog.inventory.slotInventory #back {width:27px;height:27px;left:8px}
+  #dialog.inventory.slotInventory .content {padding:1px 10px 6px}
+  .stock-board {--square:clamp(25px,8.4dvh,37px);gap:4px}
+  .inventory-top {gap:7px}
+  .inventory-portrait {height:clamp(56px,24dvh,92px)}
+  .craft-pad {gap:3px}
+  .craft-pad-title {font-size:11px}
+  .stock-hotbar {margin-top:1px;padding-top:3px}
+  .stock-actions output {font-size:11px}
+}
+
+.chest-storage-grid,.chest-bag-grid {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px}
+.chest-storage-grid button.cell,.chest-bag-grid button.cell {
+  min-width:0;min-height:0;aspect-ratio:1;padding:2px;position:relative;
+  background:#8d8f90;border:2px solid #555;border-right-color:#d6d8d7;border-bottom-color:#d6d8d7;
+}
+.chest-storage-grid button.cell::before,.chest-bag-grid button.cell::before {display:none}
+.chest-storage-grid button.cell img,.chest-bag-grid button.cell img {width:90%;height:90%;object-fit:contain}
+.chest-storage-grid button.cell b,.chest-bag-grid button.cell b {position:absolute;bottom:0;right:2px;color:white;text-shadow:1px 1px #222;font-size:clamp(9px,2vw,14px)}
+.chest-bag-grid button.cell.selected {background:#899f53}
+.chest-bag-grid p {grid-column:1/-1;margin:0}
+.chest-header {display:flex;align-items:center;justify-content:space-between}
+.chest-header h3,.chest-recovery h3 {font-size:1rem;margin:0}
+.chest-header label {font-size:.88rem}
+.chest-header input,.chestRecovery input {min-height:15px}
+.chest-recovery {display:grid;gap:.4rem}

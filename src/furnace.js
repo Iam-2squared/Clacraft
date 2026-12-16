@@ -17,7 +17,9 @@ export const smelting = [
   { input: B.sandBrick, output: B.carvedSand, seconds: 10 },
   { input: B.hedge, output: B.charcoal, seconds: 7 },
   { input: B.copperPlate, output: B.riveted, seconds: 9 },
-  { input: B.sandstone, output: B.white, seconds: 8 }
+  { input: B.sandstone, output: B.white, seconds: 8 },
+  { input: B.wheat, amount: 3, output: B.bread, seconds: 8 },
+  { input: B.radish, output: B.roastRadish, seconds: 5 }
 ]
 export const fuels = [[B.board, 1], [B.log, 1], [B.charcoal, 1], [B.darkBoard, 1], [B.whiteBoard, 1]]
 
@@ -25,15 +27,15 @@ export function restoreFurnace(value) {
   if (!value || !Number.isInteger(value.index) || !smelting[value.index] ||
       !Number.isSafeInteger(value.readyAt) || value.readyAt < smelting[value.index].seconds * 1000)
     return null
-  return { index: value.index, readyAt: value.readyAt }
+  return { index: value.index, readyAt: value.readyAt, ...(fuels.some(([id])=>id===value.fuel) ? {fuel:value.fuel} : {}) }
 }
 
 export function furnaceBatch(bag, index, fuel, current, now, creative = false) {
   if (current || !Number.isInteger(index) || !smelting[index] || !Number.isSafeInteger(now)) return null
   const selected = fuels.find(([id]) => id === fuel)
   if (!selected) return null
-  const { input, seconds } = smelting[index]
-  const charges = new Map([[input, 1]])
+  const { input, amount = 1, seconds } = smelting[index]
+  const charges = new Map([[input, amount]])
   charges.set(fuel, selected[1] + (charges.get(fuel) ?? 0))
   if (!creative && [...charges].some(([id, amount]) => !(bag[id] >= amount))) return null
   return { job: { index, readyAt: now + seconds * 1000 }, charges: creative ? [] : [...charges] }

@@ -50,6 +50,7 @@ export const B = Object.freeze({
   basalt: 39,
   crate: 40,
   charcoal: 41,
+  chest: 110,
   ...Object.fromEntries(blocks.map(([id,key])=>[key,id]))
 })
 export const names = [
@@ -97,15 +98,20 @@ export const names = [
   '木炭',
   ...blocks.map(row=>row[2])
 ]
+names[B.chest] = 'チェスト'
 export const palette = [
   1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 7,
   31, 34, 35, 36, 37, 38, 39, 40,
-  ...blocks.map(row=>row[0])
+  B.chest, ...blocks.filter(row=>!row[6]).map(row=>row[0])
 ]
 export const bar = [1, 4, 8, 3, 10, 11, 16, 5, 23]
 export const tool = b => b === B.pick || b === B.drill
 const placeableIds = new Set(palette)
 export const placeable = b => placeableIds.has(b)
+const quickFarmItems = new Set([B.wheatSeed,B.radishSeed,B.radish,B.bread,B.roastRadish])
+export const quickItem = b => placeable(b) || quickFarmItems.has(b)
+export const storableItem = b => quickItem(b) || tool(b) || b === B.wheat || b === B.charcoal
+export const farmItems = Object.freeze([B.wheatSeed,B.radishSeed,B.wheat,B.radish,B.bread,B.roastRadish])
 const glassIds = new Set([B.window,B.smokeGlass,B.aquaGlass,B.amberGlass,B.latticeGlass])
 export const glassBlock = b => glassIds.has(b)
 const lightIds = new Set([B.lamp,B.crystalLamp,B.paperLamp])
@@ -117,11 +123,16 @@ const categories = {
   '金属': [12,38],
   'ガラス': [10],
   '装飾': [11,13,17,37],
-  '設備': [32,33,34,35,41]
+  '設備': [32,33,34,35,41,B.chest],
+  '農業・食料': []
 }
 const basicCategory = Object.fromEntries(Object.entries(categories).flatMap(([category,ids])=>ids.map(id=>[id,category])))
 export const blockCategory = b => blockData[b]?.[3] ?? basicCategory[b] ?? 'その他'
 export const blockCategories = Object.freeze(Object.keys(categories))
+const seedRecipes = [
+  [B.wheatSeed, 3, [[B.grass, 1]]],
+  [B.radishSeed, 3, [[B.soil, 1], [B.grass, 1]]]
+]
 export const recipes = [
   [8, 4, [[4, 1]]],
   [B.workbench, 1, [[B.board, 4]]],
@@ -210,6 +221,7 @@ export const recipes = [
   [B.furnace, 1, [[B.stone, 8]]],
   [B.sandstone, 4, [[B.sand, 4]]],
   [B.crate, 2, [[B.board, 3], [B.log, 1]]],
+  [B.chest, 1, [[B.board, 8]]],
 
   // Building catalog. None require survival drops unavailable in One Block.
   [B.stoneBrick, 4, [[B.stone, 4]]],
@@ -255,12 +267,14 @@ export const recipes = [
   [B.sand, 2, [[B.stone, 2]]],
   [B.leaf, 2, [[B.grass, 1], [B.log, 1]]],
   [B.white, 2, [[B.snow, 1], [B.sand, 1]]],
-  [B.board, 4, [[B.crate, 2]]]
+  [B.board, 4, [[B.crate, 2]]],
+  ...seedRecipes
 ]
-export const handRecipes = recipes.slice(0, 3)
-export const flower = (b) => b >= 21 && b <= 25
+export const handRecipes = [...recipes.slice(0, 3), ...seedRecipes]
+export const cropVisual = b => blockData[b]?.[6] === 'crop'
+export const flower = (b) => (b >= 21 && b <= 25) || cropVisual(b)
 export const wet = (b) => b === 7 || b === 31
-export const solid = (b) => b > 0 && !wet(b) && !flower(b)
+export const solid = (b) => b > 0 && !wet(b) && !flower(b) && blockData[b]?.[6] !== 'item'
 export const inside = (x, y, z) => x >= -R && x < R && z >= -R && z < R && y >= 0 && y < H
 export const key = (x, y, z) => x + R + W * (z + R + y * W)
 export function coords(i) {

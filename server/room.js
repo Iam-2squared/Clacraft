@@ -2,6 +2,7 @@ import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js
 
 import { oneReserved } from '../src/one-block.js'
 import { getOrCreatePlot, mineOneBlock, ownedPlot, publicOnePlots } from './one-block.js'
+import { initFarms, farmSnapshot, farmAction, occupiedFarmCell, isFarmWorld } from './farming.js'
 import { initAnimals, animalSnapshot, hitAnimal, refreshAnimalRoutes } from './animals.js'
 
 // The adapter supplies an iterable of open peers plus synchronous SQLite operations.
@@ -11,6 +12,7 @@ export function initialize(sql) {
   sql('INSERT OR IGNORE INTO valley (id,sunrise) VALUES (1,?)', Date.now())
   sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
   initAnimals(sql)
+  initFarms(sql)
 }
 export const snapshot = (sql) => Array.from(sql('SELECT i,b FROM changes'), (r) => [r.i, r.b])
 export function send(ws, m) {
@@ -65,6 +67,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .filter(Boolean)
       .map(view),
     changes: snapshot(sql),
+    ...(isFarmWorld(options) ? {farms:farmSnapshot(sql)} : {}),
     ...(one ? {one:{i:one.i,mined:one.mined},onePlots:publicOnePlots(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
   })
@@ -111,8 +114,23 @@ export function receive(ws, data, peers, sql, options = {}) {
       p.pos = a
       broadcast(peers, { t: 'move', id: p.id, pos: a }, ws)
     }
+  } else if (m?.t === 'farm' && isFarmWorld(options)) {
+    const r = farmAction(sql,p,m,options,time)
+    if (r.error) send(ws,{t:'farm-deny',i:m.i,error:r.error,...(r.seconds ? {seconds:r.seconds} : {})})
+    else {
+      const common = {t:'farm',i:m.i,row:r.row}
+      send(ws,{...common,consume:r.consume,reward:r.reward})
+      broadcast(peers,common,ws)
+      if(options.animals && !options.one && r.row) for(const animal of refreshAnimalRoutes(sql,!!options.flat,m.i,time))
+        broadcast(peers,{t:'animal',animal})
+    }
   } else if (m?.t === 'edit') {
     const { i, b, old } = m
+    if (isFarmWorld(options) && Number.isInteger(i) && i>=W*W && i<W*W*H && occupiedFarmCell(sql,i)) {
+      send(ws,{t:'farm-deny',i,error:'occupied'})
+      ws.serializeAttachment(p)
+      return
+    }
     if (options.one && Number.isInteger(i) && i >= W * W && i < W * W * H && oneReserved(i)) {
       const account = p.account || options.account
       const plot = ownedPlot(sql, account)

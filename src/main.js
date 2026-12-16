@@ -1,5 +1,5 @@
 import { World, clamp } from './world.js'
-import { View } from './view.js'
+import { View, suits } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
 import { wordmark, decorate, svg } from './art.js'
 import {
@@ -30,13 +30,17 @@ import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, har
 import { Room } from './network.js'
 import { bindTouchUi } from './touch-ui.js'
 import { catalogMatches } from './catalog-search.js'
+import { canStoreChest, chestDistance, chestExtract, chestPut, emptyChest, maxChestRecords, markRecovered, reconcileChests, restoreChests } from './chest.js'
 import { crateAccepts, crateMove, crateSlots, restoreCrate } from './crate.js'
 import { inventoryShape, placedShape } from './block-shapes.js'
 import { read, write, saveGame } from './storage.js'
+import { gridRecipes,applyGridDebit,gridMarkup,inventoryPortrait } from './craft-grid.js'
+import { QUICK_SLOTS, SLOT_COUNT, restoreSlots, stockTotals, stockBelt, stackLimit, addStock, takeStock, moveStock, quickStock, pullOverflow } from './item-slots.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
 import { oneReserved, oneStage, ONE_VOID } from './one-block.js'
 
+import { cropAirCell, cropBlock, cropForSeed, cropSoilCell, eatFood, farmSoil, foodHealing, growthRemaining, isCropBlock } from './farming.js'
 const $ = (s) => document.getElementById(s),
   canvas = $('viewport'),
   dlg = $('dialog')
@@ -84,7 +88,7 @@ let kgsMember = null,
   changed = false,
   firstSaveError = false,
   joining = false
-const pending = new Map()
+const pending = new Map(), pendingSlot = new Map()
 const controls = {
   keys: new Set(),
   f: 0,
@@ -202,7 +206,7 @@ function home() {
   room = null
   joining = false
   game = null
-  pending.clear()
+  pending.clear(); pendingSlot.clear()
   release()
   hide()
   clearTimeout(tipTimer)
@@ -240,6 +244,7 @@ function pause() {
       (room ? '<button id="share" data-icon="multi">参加中のプレイヤー</button>' : '') +
       '<div class="row"><button id="settings" data-icon="gear">設定</button><button id="instructions" data-icon="book">遊び方</button></div>' +
       '<button id="spawn">スタート地点へ戻る</button>' +
+      (Object.values(game.chests).some(r=>r.recover) ? '<button id="recoverChests">壊れたチェストの中身を回収</button>' : '') +
       '<button id="leave" class="blue">保存してタイトルへ</button><button id="signOutInGame">ログアウト</button>' +
       '<p class="fine">' +
       (ok ? '自動保存済み' : '端末への保存に失敗') +
@@ -250,6 +255,7 @@ function pause() {
   $('resume').onclick = resume
   $('leave').onclick = confirmLeave
   $('signOutInGame').onclick = signOut
+  if ($('recoverChests')) $('recoverChests').onclick = () => openChestRecovery()
   $('settings').onclick = () => settings(pause)
   $('instructions').onclick = () => help(pause)
   $('spawn').onclick = () => {
@@ -338,6 +344,7 @@ function help(back) {
       (game?.one ? '<p><strong>ワンブロック</strong>　自分の目の前のブロックを掘ると、次の資材に変わります。採掘回数に応じて新しい資材が出ます。木の板や石で足場を広げて、近くの人の足場と橋でつなげます。落ちても持ち物はなくなりません。</p>'
         : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
+      '<p><strong>農業</strong>　草地から小麦の種、土と草地からラディッシュの種を作れます。種を選び、土に照準を合わせて右クリックか「＋」。育ったら「収穫」。かまどで小麦3個をパンにできます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
       '<button id="done" class="primary">閉じる</button>',
@@ -381,6 +388,7 @@ function connect(world) {
         onePlots: world.one ? m.onePlots : null,
         name: world.title,
         creative: world.creative,
+        farms: m.farms,
         changes: m.changes
       }
       if (reconnect)
@@ -388,12 +396,14 @@ function connect(world) {
           player: snapshotPlayer(game.p),
           bag: game.bag,
           belt: game.belt,
+          stock: game.stock,
           slot: game.slot,
           furnace: game.furnace,
-          stash: game.stash
+          stash: game.stash,
+          chests: game.chests
         })
       joining = false
-      pending.clear()
+      pending.clear(); pendingSlot.clear()
       view.clear()
       startGame(state)
       if (m.animals) view.animals(m.animals, m.time)
@@ -418,7 +428,7 @@ function connect(world) {
       }
       $('kgsError').textContent = m.reason
     } else if (m.t === 'lost') {
-      pending.clear()
+      pending.clear(); pendingSlot.clear()
       toast('接続が切れました。再接続中…', 14000)
     } else if (m.t === 'join') {
       view.peer(m.id, m)
@@ -433,7 +443,7 @@ function connect(world) {
       apply(m.i, m.b, false)
     } else if (m.t === 'one-core' && game?.one) {
       if (m.i === game.one.i) {
-        pending.delete(m.i)
+        pending.delete(m.i); pendingSlot.delete(m.i)
         if (Number.isInteger(m.mined)) game.one.mined = m.mined
         if (placeable(m.reward)) {
           give(m.reward, 1)
@@ -445,12 +455,44 @@ function connect(world) {
       }
       apply(m.i, m.b, false)
     } else if (m.t === 'one-deny' && game?.one) {
-      pending.delete(m.i)
+      pending.delete(m.i); pendingSlot.delete(m.i)
       toast('この場所はみんなの足場を守るため編集できません。')
+    } else if (m.t === 'farm' && game?.farms) {
+      pending.delete(m.i)
+      const preferred = game.farmSlots.get(m.i)
+      game.farmSlots.delete(m.i)
+      if (m.row) {
+        game.farms.set(m.i,m.row)
+        apply(m.i,B.farmland,false)
+        apply(cropAirCell(m.i),cropBlock(m.row,Date.now()+room.timeShift),false)
+      } else {
+        game.farms.delete(m.i)
+        apply(cropAirCell(m.i),B.air,false)
+      }
+      if (m.consume && !game.creative && (game.bag[m.consume]||0)>0) {
+        give(m.consume,-1,preferred)
+        renderBelt()
+        toast('種を植えました')
+        save(true)
+      }
+      if (m.reward && !game.creative) {
+        for (const [item,n] of m.reward) give(item,n)
+        renderBelt()
+        sound('craft')
+        toast(names[m.reward[0][0]] + ' ×' + m.reward[0][1] + 'を収穫')
+        save(true)
+      } else if (m.reward) toast('収穫しました')
+    } else if (m.t === 'farm-deny') {
+      pending.delete(m.i)
+      game?.farmSlots.delete(m.i)
+      const msgs = {soil:'土・草地・畑の上が空いている場所に植えられます。',owner:'植えた人が収穫できます。',reserved:'この場所は足場を守るため使えません。',occupied:'作物があるので、先に収穫してください。',limit:'この農地は上限です。先に作物を収穫してください。'}
+      if (m.error==='growing') farmNotice('育成中 ・ あと' + m.seconds + '秒')
+      else if(msgs[m.error]) farmNotice(msgs[m.error])
     } else if (m.t === 'edit' || m.t === 'deny') {
       const own = m.id === room.id && m.t === 'edit'
-      if (own || m.t === 'deny') pending.delete(m.i)
-      apply(m.i, m.b, own)
+      const from=own ? pendingSlot.get(m.i) : undefined
+      if (own || m.t === 'deny') {pending.delete(m.i); pendingSlot.delete(m.i)}
+      apply(m.i, m.b, own, from)
       if (m.t === 'deny' && m.full) toast('このルームの保存上限に達しました')
     }
     if (screen === 'invite' && ['hello', 'join', 'leave'].includes(m.t)) roster()
@@ -481,6 +523,8 @@ function startGame(g) {
     w.oneCore = g.one.i
     for (const plot of g.onePlots || []) w.addOnePlot(plot)
   }
+  const farms = Array.isArray(g.farms) ? new Map(g.farms.map(row=>[row.i,row])) : null
+  for (const row of farms?.values() || []) w.edit(cropAirCell(row.i),cropBlock(row,Date.now()+(room?.timeShift||0)))
   const p = createPlayer(w, g.player)
   if (room && !g.one && !g.player && g.peers) {
     const [dx, dz] = [
@@ -498,24 +542,30 @@ function startGame(g) {
       p.z += dz
     }
   }
-  const bag = g.bag || {}
-  const belt = g.belt || (g.creative ? [...bar] : Array(9).fill(0))
+  const stock = g.creative ? null : restoreSlots(g)
+  const bag = stock ? stockTotals(stock) : g.bag || {}
+  const belt = stock ? stockBelt(stock) : g.belt || [...bar]
   game = {
     id: g.id,
     world: w,
     p,
     bag,
     belt,
+    stock,
     furnace: restoreFurnace(g.furnace),
     stash: restoreCrate(g.stash),
+    chests: restoreChests(g.chests),
     name: g.name,
     room: !!room,
-    slot: g.slot || 0,
+    slot: Number.isInteger(g.slot) && g.slot>=0 && g.slot<QUICK_SLOTS ? g.slot : 0,
     creative: g.creative,
     one: g.one,
+    farms,
+    farmSlots: new Map(),
     seed: g.seed,
     phase: g.phase ?? 0.17
   }
+  reconcileChests(game.chests, i=>w.blocks[i]===B.chest)
   if (!game.creative) p.flight = false
   view.setWorld(w, false)
   view.terrain.update(p.x, p.z, [45, 73, 107][opts.quality], 45)
@@ -544,7 +594,8 @@ function startGame(g) {
 }
 
 function renderBelt(announce = false) {
-  const { belt, bag, slot, creative } = game
+  const { belt, stock, slot, creative } = game
+  const overflow = stock && Object.values(stock.overflow).some(Boolean)
   $('bar').innerHTML =
     belt
       .map(
@@ -560,13 +611,13 @@ function renderBelt(announce = false) {
           '"><small>' +
           (i + 1) +
           '</small>' +
-          (b ? item(b) + (creative ? '' : '<b>' + bag[b] + '</b>') : '') +
+          (b ? item(b) + (creative ? '' : '<b>' + stock.slots[i].n + '</b>') : '') +
           '</button>'
       )
       .join('') +
-    '<button id="bag" class="slot bag" aria-label="持ち物">' +
+    '<button id="bag" class="slot bag" aria-label="持ち物' + (overflow ? '：受け取り待ちあり' : '') + '">' +
     svg('book') +
-    '<small>E</small></button>'
+    (overflow ? '<b class="stock-alert">＋</b>' : '<small>E</small>') + '</button>'
   for (const el of $('bar').querySelectorAll('[data-slot]')) el.onclick = () => choose(+el.dataset.slot)
   $('bag').onclick = () => inventory()
   const b = chosen()
@@ -591,17 +642,187 @@ function equip(b) {
   else game.slot = i
   choose(game.slot)
 }
-function give(b, n) {
-  const { bag, belt } = game
-  bag[b] = (bag[b] || 0) + n
-  if (!bag[b]) {
-    const i = belt.indexOf(b)
-    if (i >= 0) belt[i] = 0
-    delete bag[b]
-  } else if (placeable(b) && !belt.includes(b) && belt.includes(0)) {
-    belt[belt.indexOf(0)] = b
+function syncStock(){
+  game.bag=stockTotals(game.stock)
+  game.belt=stockBelt(game.stock)
+  changed=true
+}
+function give(b,n,preferred){
+  if(game.stock){
+    if(n>0)addStock(game.stock,b,n)
+    else if(n<0&&!takeStock(game.stock,b,-n,preferred))return false
+    syncStock()
+    return true
   }
-  changed = true
+  const {bag,belt}=game
+  bag[b] = (bag[b] || 0) + n
+  if(!bag[b]){
+    const i=belt.indexOf(b)
+    if(i>=0)belt[i]=0
+    delete bag[b]
+  }
+  changed=true
+  return true
+}
+function slotInventory(station,ui){
+  const atBench=Number.isInteger(station)&&game.world.blocks[station]===B.workbench
+  const size=atBench?3:2, list=atBench?recipes:handRecipes
+  ui??={picked:null,half:false,cells:Array(size*size).fill(null),choice:0}
+  const creative=game.creative&&atBench
+  if(creative&&!ui.sample){
+    const sample=[B.log,B.board,B.stone,B.soil,B.sand,B.copper,B.crystal,B.brick,B.window,B.sandstone,B.basalt,B.terracotta,...game.belt.filter(Boolean)]
+    ui.sample=restoreSlots({bag:Object.fromEntries(sample.map(b=>[b,64])),belt:game.belt})
+  }
+  const stock=game.stock||ui.sample
+  if(!stock)return
+  const count=b=>creative?64:(game.bag[b]||0)
+  if(ui.cells.length!==size*size)ui.cells=Array(size*size).fill(null)
+  function usable(recipe){
+    const [id]=recipe
+    return creative||(canCraft(game.bag,recipe)&&(!tool(id)||!game.bag[id]))
+  }
+  function trimStaging(){
+    const left=creative?stockTotals(stock):{...game.bag}
+    ui.cells=ui.cells.map(c=>{
+      if(!c)return null
+      const n=Math.min(c.n,left[c.b]||0)
+      left[c.b]=(left[c.b]||0)-n
+      return n?{b:c.b,n}:null
+    })
+  }
+  function stockMarkup(first,last){
+    return Array.from({length:last-first},(_,j)=>{
+      const i=j+first, s=stock.slots[i], picked=ui.picked===i
+      return '<button type="button" class="stock-cell'+(picked?' grabbed':'')+
+        (i===game.slot?' active':'')+'" data-stock-index="'+i+'" aria-pressed="'+picked+
+        '" aria-label="'+(i<QUICK_SLOTS?'手持ち':'持ち物')+(j+1)+' '+(s?esc(infoText(s.b))+' '+s.n:'空')+
+        '" title="'+(s?esc(infoText(s.b)):'')+'">'+(s?item(s.b,34)+(s.n>1?'<b>'+s.n+'</b>':''):'')+'</button>'
+    }).join('')
+  }
+  const overflow=Object.entries(stock.overflow).filter(([,n])=>n>0)
+  const overflowMarkup=overflow.length?'<details class="stock-queue"><summary>受け取り待ち '+overflow.reduce((sum,[,n])=>sum+n,0)+'個</summary><div>'+
+    overflow.map(([b,n])=>'<button type="button" data-stock-pull="'+b+'" title="'+esc(infoText(+b))+'を受け取る">'+item(+b,22)+
+       '<span>'+esc(infoText(+b))+' ×'+n+'</span></button>').join('')+'</div></details>':''
+  const make=gridRecipes(ui.cells,size,list).filter(({recipe})=>usable(recipe))
+  ui.choice=make.length?ui.choice%make.length:0
+  const match=make[ui.choice], picked=ui.picked!==null?stock.slots[ui.picked]:null
+  const gear=game.bag[33]?33:game.bag[32]?32:0
+  const label=picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
+  const sidebar=atBench?'<aside class="stock-recipes" aria-label="レシピ"><h3>レシピ</h3><input type="search" id="stockRecipeQuery" aria-label="レシピを検索" autocomplete="off" placeholder="検索"><div class="stock-recipe-list">'+list.map((recipe,i)=>{
+    const [id,num,ingredients]=recipe
+    return '<button type="button" data-stock-recipe="'+i+'" '+(usable(recipe)?'':'disabled')+' title="'+esc(ingredients.map(([b,n])=>infoText(b)+' ×'+n).join('、'))+'">'+item(id,25)+
+      '<span>'+esc(infoText(id))+(num>1?' ×'+num:'')+'</span></button>'
+  }).join('')+'</div></aside>':''
+  show('inventory',atBench?'作業台':'持ち物',
+    sidebar+'<section class="stock-board"><div class="inventory-top">'+inventoryPortrait(suits[opts.skin],gear?item(gear,34):'')+
+    gridMarkup({cells:ui.cells,size,options:make,choice:ui.choice,draw:item,names})+'</div>'+
+    '<div class="stock-grid" role="group" aria-label="持ち物">'+stockMarkup(QUICK_SLOTS,SLOT_COUNT)+'</div>'+
+    '<div class="stock-grid stock-hotbar" role="group" aria-label="手持ち">'+stockMarkup(0,QUICK_SLOTS)+'</div>'+
+    '<div class="stock-actions"><output aria-live="polite">'+esc(label)+'</output><button type="button" id="splitStack" aria-pressed="'+ui.half+'" '+(picked?.n>1?'':'disabled')+'>半分</button>'+
+    '<button type="button" class="primary" id="done">閉じる</button></div>'+overflowMarkup+'</section>',resume)
+  dlg.classList.add('slotInventory')
+  if(atBench)dlg.classList.add('atBench')
+  $('done').onclick=resume
+  const update=(changedSlots, target)=>{
+    const y=dlg.scrollTop,query=$('stockRecipeQuery')?.value||ui.query||'',ry=dlg.querySelector('.stock-recipe-list')?.scrollTop??0
+    const queue=!!dlg.querySelector('.stock-queue')?.open
+    ui.query=query
+    if(changedSlots){if(creative)game.belt=stockBelt(stock);else syncStock();renderBelt();save(true)}
+    slotInventory(station,ui)
+    dlg.scrollTop=y
+    const recipes=dlg.querySelector('.stock-recipe-list')
+    if(recipes)recipes.scrollTop=ry
+    if(queue&&dlg.querySelector('.stock-queue'))dlg.querySelector('.stock-queue').open=true
+    if(target)dlg.querySelector(target)?.focus({preventScroll:true})
+  }
+  const select=(i,half=false)=>{
+    ui.picked=i;ui.half=half
+  }
+  $('splitStack').onclick=()=>{ui.half=!ui.half;update(false,'#splitStack')}
+  for(const el of dlg.querySelectorAll('[data-stock-index]')){
+    const i=+el.dataset.stockIndex
+    el.oncontextmenu=e=>{
+      e.preventDefault()
+      if(stock.slots[i]){select(i,stock.slots[i].n>1);update(false)}
+    }
+    el.onclick=e=>{
+      const focus=e.detail===0?'[data-stock-index="'+i+'"]':null
+      if(e.shiftKey&&stock.slots[i]){
+        const moved=quickStock(stock,i);select(null);update(!!moved,focus);return
+      }
+      if(ui.picked===i){select(null);update(false,focus);return}
+      if(ui.picked===null){
+        if(stock.slots[i])select(i)
+        else if(i<QUICK_SLOTS){choose(i);save(true)}
+        update(false,focus);return
+      }
+      const a=stock.slots[ui.picked]
+      const n=ui.half?Math.ceil((a?.n||0)/2):Infinity
+      if(!moveStock(stock,ui.picked,i,n))return
+      select(null);update(true,focus)
+    }
+  }
+  for(const el of dlg.querySelectorAll('[data-stock-pull]'))el.onclick=()=>{
+    const n=pullOverflow(stock,+el.dataset.stockPull)
+    if(n)update(true)
+    else toast('空き枠を作ってから受け取ってください')
+  }
+  for(const el of dlg.querySelectorAll('[data-craft-cell]')){
+    const i=+el.dataset.craftCell
+    el.onclick=()=>{
+      if(ui.picked===null||!stock.slots[ui.picked]){
+        ui.cells[i]=null
+      }else{
+        const source=stock.slots[ui.picked], current=ui.cells[i]
+        const elsewhere=ui.cells.reduce((n,c,j)=>j!==i&&c?.b===source.b?n+c.n:n,0)
+        const already=current?.b===source.b?current.n:0
+        const amount=Math.min(ui.half?Math.ceil(source.n/2):1,count(source.b)-elsewhere-already,stackLimit(source.b)-already)
+        if(amount<1){toast('使える素材がありません');return}
+        ui.cells[i]={b:source.b,n:already+amount}
+      }
+      ui.choice=0
+      update(false)
+    }
+    el.oncontextmenu=e=>{
+      e.preventDefault()
+      ui.cells[i]=null
+      ui.choice=0
+      update(false)
+    }
+  }
+  function craft(recipe,debit){
+    if(atBench&&game.world.blocks[station]!==B.workbench){resume();toast('作業台がなくなりました');return}
+    if(!recipe||pending.size||!usable(recipe))return
+    const [id,n,need]=recipe
+    if(creative){
+      if(placeable(id)||cropForSeed(id)||foodHealing(id)){equip(id);stock.slots[game.slot]={b:id,n:stackLimit(id)}}
+    }else{
+      for(const [b,count] of need)give(b,-count)
+      give(id,n)
+    }
+    if(debit)ui.cells=applyGridDebit(ui.cells,debit)
+    trimStaging()
+    if(ui.picked!==null&&!stock.slots[ui.picked])select(null)
+    ui.choice=0
+    sound('craft')
+    update(true)
+    toast(infoText(id)+' ×'+n,850)
+  }
+  $('gridCraftResult').onclick=()=>craft(match?.recipe,match?.debit)
+  if($('gridCraftVariant'))$('gridCraftVariant').onclick=()=>{ui.choice++;update(false,'#gridCraftVariant')}
+  $('recipeBook').onclick=()=>inventory('craft',station)
+  if($('stockRecipeQuery')){
+    const filter=$('stockRecipeQuery')
+    filter.value=ui.query||''
+    const cards=[...dlg.querySelectorAll('[data-stock-recipe]')]
+    const apply=()=>cards.forEach(el=>{
+      const recipe=list[+el.dataset.stockRecipe]
+      el.hidden=!catalogMatches(filter.value,[infoText(recipe[0]),...recipe[2].map(([b])=>infoText(b))])
+    })
+    filter.oninput=apply
+    for(const el of cards)el.onclick=()=>craft(list[+el.dataset.stockRecipe])
+    apply()
+  }
 }
 function inventory(tab = 'bag', station = null, filters = {}) {
   if (!game) return
@@ -609,6 +830,7 @@ function inventory(tab = 'bag', station = null, filters = {}) {
     toast('建築を保存中です')
     return
   }
+  if (tab==='bag' && (game.stock || (game.creative && Number.isInteger(station) && game.world.blocks[station]===B.workbench))) return slotInventory(station)
   const { bag, belt, slot, creative } = game
   const atBench = Number.isInteger(station) && game.world.blocks[station] === B.workbench
   const list = atBench ? recipes : handRecipes
@@ -702,10 +924,11 @@ function inventory(tab = 'bag', station = null, filters = {}) {
         )
         .join('') +
       '</div>' +
-      '<p class="fine">入れ替える枠を選んでから、アイテムを選択</p><button id="done" class="primary">ゲームに戻る</button>',
+      (game.stock ? '' : '<p class="fine">入れ替える枠を選んでから、アイテムを選択</p>') + (atBench && game.stock ? '<button id="stockBack">持ち物・作業台に戻る</button>' : '') + '<button id="done" class="primary">ゲームに戻る</button>',
     resume
   )
   $('done').onclick = resume
+  if ($('stockBack')) $('stockBack').onclick=()=>inventory('bag',station)
   const query = $('catalogQuery'), kind = $('catalogCategory'), ready = $('readyRecipes')
   query.value = filters.query || ''
   kind.value = filters.kind || ''
@@ -777,6 +1000,94 @@ function inventory(tab = 'bag', station = null, filters = {}) {
       toast(names[b] + (tool(b) ? ' を装備しました' : ' ×' + n + ' を作成しました'))
     }
 }
+const chestReady = i => game && !game.creative && game.world.blocks[i] === B.chest &&
+  chestDistance(game.p,i) < 7.2
+
+function openChest(i, selected = 0, bulk = false) {
+  if (!chestReady(i)) return
+  if (pending.size) { toast('建築を保存中です'); return }
+  const gameAtOpen = game
+  const { bag, chests } = game
+  const record = chests[i] || {slots:emptyChest(),recover:false}
+  if (record.recover) {
+    openChestRecovery(i)
+    return
+  }
+  const slots = record.slots
+  const pack = (b,n) => item(b,32) + (n>1 ? '<b>'+n+'</b>' : '')
+  show('chest','チェスト',
+    '<p class="meta">この場所の自分専用収納 ・ この端末に保存</p>' +
+    '<div class="chest-storage-grid" data-chest-cell="' + i + '" aria-label="チェストの27枠">' +
+    slots.map((cell,j) => { const {b,n}=cell || {}; return '<button type="button" class="cell" data-chest-slot="' + j +
+      '" aria-label="収納枠 ' + (j+1) + (b ? ' ' + esc(names[b]) + ' ' + n : ' 空') +
+      '" aria-disabled="' + (!b && !selected) + '">' + (b ? pack(b,n) : '') + '</button>' }).join('') +
+    '</div><div class="chest-header"><h3>持ち物</h3><label><input id="chestBulk" type="checkbox"' +
+    (bulk ? ' checked' : '') + '> まとめて移す</label></div>' +
+    '<p class="fine">持ち物を選んで収納枠をタップ。何も選んでいないときは取り出せます。</p>' +
+    '<div class="chest-bag-grid">' + (Object.entries(bag).filter(([b,n])=>canStoreChest(+b)&&n>0)
+      .map(([b,n])=>'<button type="button" class="cell' + (selected===+b?' selected':'') +
+      '" data-chest-bag="' + b + '" aria-label="' + esc(names[b]) + '">' + pack(+b,n) + '</button>').join('') ||
+      '<p>空です</p>') + '</div><button id="done" class="primary">ゲームに戻る</button>',resume)
+  $('done').onclick = resume
+  for (const el of dlg.querySelectorAll('[data-chest-bag]')) el.onclick = () => {
+    const b = +el.dataset.chestBag
+    openChest(i,selected===b?0:b,$('chestBulk').checked)
+  }
+  for (const el of dlg.querySelectorAll('[data-chest-slot]')) el.onclick = () => {
+    if (game!==gameAtOpen || !chestReady(i) || pending.size || record.recover) return
+    const j=+el.dataset.chestSlot, all=$('chestBulk').checked
+    if (selected) {
+      if (!chests[i] && Object.keys(chests).length>=maxChestRecords) {
+        toast('チェストの保存上限です。ほかのチェストを空にしてください')
+        return
+      }
+      const n=chestPut(slots,j,selected,Math.min(all?64:1,bag[selected]||0))
+      if (!n) { toast('この枠には入りません'); return }
+      give(selected,-n)
+      chests[i]=record
+    } else {
+      const result=chestExtract(slots,j,all?64:1)
+      if (!result) return
+      give(result.b,result.n)
+      if (!slots.some(Boolean)) delete chests[i]
+    }
+    renderBelt()
+    save(true)
+    sound('select')
+    openChest(i,selected&&bag[selected]>0?selected:0,all)
+  }
+}
+function openChestRecovery(from = null, bulk = false) {
+  if (!game || pending.size) return
+  const gameAtOpen = game
+  const records=Object.entries(game.chests).filter(([i,r])=>r.recover && (from===null||+i===from))
+  const back=()=> {
+    if (from!==null&&chestReady(from)&&!game.chests[from]?.recover) openChest(from)
+    else pause()
+  }
+  const layout=records.map(([i,r])=>
+    '<section class="chest-recovery"><h3>座標 ' + coords(+i).join(' / ') + '</h3><div class="chest-storage-grid">' +
+    r.slots.map((c,j)=>!c ? '' : '<button type="button" class="cell" data-recover-chest="' + i + ':' + j + '" aria-label="' +
+    esc(names[c.b]) + 'を回収">' + item(c.b,30) + (c.n>1?'<b>'+c.n+'</b>':'') + '</button>').join('') +
+    '</div></section>').join('')
+  show('chestRecovery','中身の回収','<p class="meta">壊れたチェストから回収できます</p><label>' +
+    '<input id="chestBulk" type="checkbox"' + (bulk?' checked':'') + '> まとめて移す</label>' +
+    (layout||'<p>回収する中身はありません</p>') + '<button id="done" class="primary">戻る</button>',back)
+  $('done').onclick=back
+  for(const el of dlg.querySelectorAll('[data-recover-chest]')) el.onclick=()=>{
+    if (game!==gameAtOpen || pending.size) return
+    const [i,j]=el.dataset.recoverChest.split(':').map(Number), all=$('chestBulk').checked
+    const row=game.chests[i]
+    if (!row?.recover) return
+    const result=chestExtract(row.slots,j,all?64:1)
+    if (!result) return
+    give(result.b,result.n)
+    if (!row.slots.some(Boolean)) delete game.chests[i]
+    renderBelt()
+    save(true)
+    openChestRecovery(from,all)
+  }
+}
 function openCrate(station, bulk = false) {
   if (!game || game.creative || game.world.blocks[station] !== B.crate) return
   if (pending.size) { toast('建築を保存中です'); return }
@@ -827,85 +1138,100 @@ function furnace(station) {
     toast('建築を保存中です')
     return
   }
-  const { bag, creative } = game
-  const job = game.furnace
-  let body
-  if (job) {
-    const { input, output, seconds } = smelting[job.index]
-    const ready = !!furnaceOutput(job, Date.now())
-    body = '<div class="furnace-job">' + item(input, 42) + '<span aria-hidden="true">→</span>' + item(output, 42) +
-      '<strong>' + names[output] + '</strong></div><progress id="furnaceProgress" aria-label="精錬の進行度" max="' +
-      (seconds * 1000) + '" value="0"></progress><p class="fine" id="furnaceTime"></p>' +
-      '<button class="primary" id="collectFurnace"' + (ready ? '' : ' disabled') + '>できた品を受け取る</button>'
-  } else {
-    const options = fuels.filter(([id]) => creative || bag[id] > 0)
-    body = '<label for="furnaceFuel" class="furnace-fuel">燃料（1個） <select id="furnaceFuel"' + (!options.length ? ' disabled' : '') + '>' +
-      (!options.length ? '<option>木の板・丸太・木炭が必要</option>' :
-        options.map(([id]) => '<option value="' + id + '">' + names[id] + (creative ? '' : ' ×' + bag[id]) + '</option>').join('')) +
-      '</select></label><div class="crafts">' +
-      smelting.map(({ input, output, seconds }, i) =>
-        '<button data-smelt="' + i + '">' + item(output, 38) + '<span>' + names[output] +
-        '<small>' + names[input] + ' ×1 ・ ' + seconds + '秒</small></span><strong>焼く</strong></button>').join('') + '</div>'
-  }
-  show('furnace', 'かまど', '<p class="meta">' + (creative ? 'クリエイティブ ・ 資材不要' : '材料と燃料を使って精錬') +
-    '</p>' + body + '<p class="fine">精錬は画面を閉じても進みます。できた品は、このワールドのかまどから受け取れます。</p>' +
-    '<button id="done">ゲームに戻る</button>', resume)
-  $('done').onclick = resume
-  if (job) {
+  const {bag,creative}=game, job=game.furnace
+  const icon = (b, n=1) => b ? item(b,38) + (n>1 ? '<b>'+n+'</b>' : '') : ''
+  const fuelsShown = fuels.filter(([id])=>creative||bag[id]>0)
+  const inputs = smelting.map(({input,output,amount=1,seconds},i)=>{
+    const have=creative||bag[input]>=amount
+    return '<option value="'+i+'"'+(have?'':' disabled')+'>'+esc(names[input])+
+      (amount>1?' ×'+amount:'')+' → '+esc(names[output])+'（'+seconds+'秒）</option>'
+  }).join('')
+  const material = job ? icon(smelting[job.index].input,smelting[job.index].amount||1)
+    : '<span id="furnaceInIcon"></span><select id="furnaceInput" aria-label="材料"><option value="">材料を選ぶ</option>'+inputs+'</select>'
+  const fuel = job ? icon(job.fuel)
+    : '<span id="furnaceFuelIcon"></span><select id="furnaceFuel" aria-label="燃料"><option value="">燃料を選ぶ</option>'+
+      fuelsShown.map(([id,n])=>'<option value="'+id+'">'+esc(names[id])+'（'+n+'個）</option>').join('')+'</select>'
+  const amount = job ? smelting[job.index].seconds*1000 : 100
+  const output = job ? icon(smelting[job.index].output) : '<span id="furnaceOutIcon"></span>'
+  show('furnace','かまど','<div class="kiln-board">'+
+    '<div class="kiln-feed"><div class="kiln-slot-holder"><span>材料</span><div class="kiln-slot">'+material+'</div></div>'+
+    '<div class="kiln-flame'+(job?' lit':'')+'" aria-hidden="true"><i></i></div>'+
+    '<div class="kiln-slot-holder"><span>燃料</span><div class="kiln-slot">'+fuel+'</div></div></div>'+
+    '<div class="kiln-arrow" aria-hidden="true">➜</div>'+
+    '<div class="kiln-result"><span>完成品</span><button id="collectFurnace" class="kiln-slot" type="button" aria-label="できた品を受け取る" disabled>'+output+'</button>'+
+    '<progress id="furnaceProgress" aria-label="精錬の進行度" max="'+amount+'" value="0"></progress></div></div>'+
+    '<p class="fine kiln-status" id="furnaceTime" role="status"></p>'+
+    (job?'':'<button id="startFurnace" class="primary" type="button" disabled>焼く</button>')+
+    '<button id="done" type="button">ゲームに戻る</button>',resume)
+  $('done').onclick=resume
+  if(job){
     updateFurnace()
-    $('collectFurnace').onclick = () => {
-      if (game.world.blocks[station] !== B.furnace) return furnace(station)
-      if (pending.size && !creative) return
-      const output = furnaceOutput(game.furnace, Date.now())
-      if (!output) return
-      game.furnace = null
-      if (creative && placeable(output)) equip(output)
-      else give(output, 1)
+    $('collectFurnace').onclick=()=>{
+      if(game.world.blocks[station]!==B.furnace)return furnace(station)
+      if(pending.size&&!creative)return
+      const b=furnaceOutput(game.furnace,Date.now())
+      if(!b)return
+      game.furnace=null
+      if(creative&&placeable(b))equip(b)
+      else give(b,1)
       renderBelt()
       save(true)
       sound('craft')
       furnace(station)
-      toast(names[output] + ' を受け取りました')
+      toast(names[b]+' を受け取りました')
     }
     return
   }
-  const fuel = $('furnaceFuel')
-  const buttons = [...dlg.querySelectorAll('[data-smelt]')]
-  const refresh = () => {
-    for (const btn of buttons)
-      btn.disabled = !furnaceBatch(bag, +btn.dataset.smelt, +fuel.value, game.furnace, Date.now(), creative)
+  const input=$('furnaceInput'),fuelSelect=$('furnaceFuel'),start=$('startFurnace')
+  const index=()=>input.value===''?-1:+input.value
+  const refresh=()=>{
+    const recipe=smelting[index()], id=+fuelSelect.value
+    $('furnaceInIcon').innerHTML=recipe?icon(recipe.input,recipe.amount||1):'<span>＋</span>'
+    $('furnaceFuelIcon').innerHTML=id?icon(id):'<span>＋</span>'
+    $('furnaceOutIcon').innerHTML=recipe?icon(recipe.output):''
+    $('furnaceTime').textContent=recipe?
+      names[recipe.input]+' ×'+(recipe.amount||1)+' → '+names[recipe.output]+' ・ '+recipe.seconds+'秒'
+      :creative?'材料と燃料を選ぶ（クリエイティブでは消費なし）':'材料と燃料を選ぶ'
+    start.disabled=!furnaceBatch(bag,index(),id,null,Date.now(),creative)
   }
-  fuel.onchange = refresh
+  input.onchange=fuelSelect.onchange=refresh
   refresh()
-  for (const btn of buttons)
-    btn.onclick = () => {
-      if (game.world.blocks[station] !== B.furnace) return furnace(station)
-      if (pending.size && !creative) return
-      const batch = furnaceBatch(bag, +btn.dataset.smelt, +fuel.value, game.furnace, Date.now(), creative)
-      if (!batch) return
-      for (const [i, quantity] of batch.charges) give(i, -quantity)
-      game.furnace = batch.job
-      renderBelt()
-      save(true)
-      sound('craft')
-      furnace(station)
-    }
+  start.onclick=()=>{
+    if(game.world.blocks[station]!==B.furnace)return furnace(station)
+    if(pending.size&&!creative)return
+    const id=+fuelSelect.value,batch=furnaceBatch(bag,index(),id,game.furnace,Date.now(),creative)
+    if(!batch)return
+    for(const [i,n] of batch.charges)give(i,-n)
+    game.furnace={...batch.job,fuel:id}
+    renderBelt()
+    save(true)
+    sound('craft')
+    furnace(station)
+  }
 }
 function updateFurnace() {
-  const job = game.furnace, meter = $('furnaceProgress')
-  if (!job || !meter) return
-  const remaining = Math.max(0, job.readyAt - Date.now())
-  const seconds = Math.ceil(remaining / 1000)
-  meter.value = Math.max(0, meter.max - remaining)
-  const status = seconds ? '精錬中 ・ あと' + seconds + '秒' : 'できあがり'
-  if ($('furnaceTime').textContent !== status) $('furnaceTime').textContent = status
-  $('collectFurnace').disabled = !!remaining
+  const job=game.furnace,meter=$('furnaceProgress')
+  if(!job||!meter)return
+  const remaining=Math.max(0,job.readyAt-Date.now()),seconds=Math.ceil(remaining/1000)
+  meter.value=Math.max(0,meter.max-remaining)
+  const status=seconds?'精錬中 ・ あと'+seconds+'秒':'できあがり。右のマスから受け取れます。'
+  if($('furnaceTime').textContent!==status)$('furnaceTime').textContent=status
+  $('collectFurnace').disabled=!!remaining
+  if(!remaining)dlg.querySelector('.kiln-flame')?.classList.remove('lit')
 }
-function apply(i, b, own) {
+function apply(i, b, own, fromSlot) {
   const world = game.world,
     old = world.blocks[i]
   if (old === b) return
   world.edit(i, b)
+  if (old === B.chest && b !== B.chest && game.chests[i]) {
+    markRecovered(game.chests,i)
+    changed = true
+    if (screen === 'chest' && +dlg.querySelector('[data-chest-cell]')?.dataset.chestCell === i) {
+      resume()
+      toast('壊れたチェストの中身はメニューから回収できます')
+    }
+  }
   const [x, y, z] = coords(i)
   view.change(x, y, z, b, tint[old])
   const p = game.p
@@ -919,7 +1245,7 @@ function apply(i, b, own) {
         const drop = inventoryShape(old)
         give(drop, 1)
         toast('+1　' + names[drop], 850)
-      } else give(inventoryShape(b), -1)
+      } else give(inventoryShape(b), -1, fromSlot)
       renderBelt()
     }
     changed = true
@@ -940,8 +1266,11 @@ function edit(i, b) {
       return
     }
     room.tick(game.p, now(), true)
-    if (room.send({ t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) pending.set(i, b)
-  } else apply(i, b, true)
+    if (room.send({ t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) {
+      pending.set(i,b)
+      if(b)pendingSlot.set(i,game.slot)
+    }
+  } else apply(i,b,true,game.slot)
 }
 function swing() {
   $('held').animate(
@@ -953,25 +1282,66 @@ function swing() {
     { duration: 200 }
   )
 }
+function farmNotice(message) {
+  const t=now()
+  if (t - (game.farmNotice ?? -5) >= 1.2) {
+    game.farmNotice=t
+    toast(message)
+  }
+}
+function requestFarm(action, i, seed) {
+  if (!game.farms || !room?.online || pending.has(i)) return
+  if (action==='plant' && !game.creative &&
+      (game.stock?.slots[game.slot]?.n || 0) <= [...game.farmSlots.values()].filter(i=>i===game.slot).length) {
+    farmNotice('種がありません。')
+    return
+  }
+  room.tick(game.p,now(),true)
+  if (room.send({t:'farm',action,i,...(seed ? {seed} : {})})) {
+    pending.set(i,seed||0)
+    if (seed) game.farmSlots.set(i,game.slot)
+  }
+}
+function harvest(i) {
+  const soil=cropSoilCell(i), row=game.farms?.get(soil)
+  if (!row) return
+  const secs=growthRemaining(row,Date.now()+(room?.timeShift||0))
+  if (secs) farmNotice('育成中 ・ あと' + secs + '秒')
+  else requestFarm('harvest',soil)
+}
 function use(forcePlacement = false) {
   const station = hit?.b
   const placingAgainst = forcePlacement || controls.sneak || controls.keys.has('ControlLeft') || controls.keys.has('KeyC')
-  if (!placingAgainst && station === B.workbench) return inventory('craft', hit.i)
+  if (!placingAgainst && station === B.workbench) return inventory('bag', hit.i)
+  if (!placingAgainst && !game.creative && station === B.chest) return openChest(hit.i)
   if (!placingAgainst && station === B.furnace) return furnace(hit.i)
   if (!placingAgainst && !game.creative && station === B.crate) return openCrate(hit.i)
+  if (isCropBlock(station)) return harvest(hit.i)
   const b = chosen(),
     p = game.p
   if (!b) return
-  if (!game.creative && b === 24 && p.health < 10) {
-    if (pending.size) return
-    give(24, -1)
-    p.health = Math.min(10, p.health + 3)
-    renderBelt()
-    sound('craft')
-    toast('体力を回復しました')
-    save()
+  if (cropForSeed(b)) {
+    if (hit && farmSoil(hit.b)) requestFarm('plant',hit.i,b)
+    else farmNotice('土・草地・畑を狙って植えます。')
     return
   }
+  if (!game.creative && foodHealing(b)) {
+    if (pending.size) return
+    const health=eatFood(b,p.health,game.bag[b]||0)
+    if (health===null) {
+      if(p.health>=10 && !placeable(b)) farmNotice('体力は満タンです。')
+      if(p.health<10 || !placeable(b)) return
+    } else {
+      give(b,-1,game.slot)
+      p.health=health
+      renderBelt()
+      sound('craft')
+      toast(names[b] + 'で体力を回復')
+      save(true)
+      return
+    }
+  }
+  if (!placeable(b)) return
   if (!hit?.place) return
   const [x, y, z] = hit.place,
     w = game.world,
@@ -979,7 +1349,7 @@ function use(forcePlacement = false) {
     placing = placedShape(b,p.yaw)
   if (y < 1 || solid(old) || placing === old || (solid(placing) && overlaps(p, x, y, z, placing, w))) return
   if (flower(b) && !solid(w.get(x, y - 1, z))) return
-  if (!game.creative && (game.bag[b] || 0) <= [...pending.values()].filter((v) => inventoryShape(v) === b).length) return
+  if (game.stock && (game.stock.slots[game.slot]?.n || 0) <= [...pendingSlot.values()].filter(i=>i===game.slot).length) return
   swing()
   edit(key(x, y, z), placing)
 }
@@ -988,10 +1358,11 @@ function actions(t, dt) {
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
   $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
   const stationButton = $('station')
-  const station = hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && hit?.b === B.crate)
+  const crop = isCropBlock(hit?.b)
+  const station = crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
   stationButton.hidden = !station
   if (station) {
-    const label = names[hit.b] + 'を開く'
+    const label = crop ? '収穫する' : names[hit.b] + 'を開く'
     if (stationButton.textContent !== label) stationButton.textContent = label
   }
   if (c.single != null && c.single !== hit?.i) {
@@ -1006,6 +1377,9 @@ function actions(t, dt) {
     use(mobileClass())
     if (!active()) return
     c.next = t + 0.245
+  } else if (c.mine && crop && t >= c.next) {
+    harvest(hit.i)
+    c.next=t+0.35
   } else if (c.mine && hit && t >= c.next && hit.b !== 20 && !pending.has(hit.i)) {
     if (!c.progress) swing()
     c.progress += game.creative ? 1 : dt / hardness(hit.b, game.bag)
@@ -1145,6 +1519,14 @@ function tick(t, dt) {
     }
     if (input.f || input.s || input.jump || input.sneak || p.vy || oldHP !== p.health) changed = true
     actions(t, dt)
+  }
+  if (game.farms?.size && t >= (game.nextFarmCheck || 0)) {
+    game.nextFarmCheck=t+0.7
+    const serverNow=Date.now()+(room?.timeShift||0)
+    for (const row of game.farms.values()) {
+      const i=cropAirCell(row.i), visual=cropBlock(row,serverNow)
+      if (game.world.blocks[i]!==visual) apply(i,visual,false)
+    }
   }
   if (screen === 'furnace') updateFurnace()
   if (t - lastSave > 5) save()
@@ -1374,9 +1756,11 @@ function bind() {
   $('station').onclick = () => {
     if (!active()) return
     const station = trace(game.world, game.p, false, game.creative ? 7.4 : 5.8)
-    if (station?.b === B.workbench) inventory('craft', station.i)
+    if (station?.b === B.workbench) inventory('bag', station.i)
     if (station?.b === B.furnace) furnace(station.i)
     if (station?.b === B.crate) openCrate(station.i)
+    if (isCropBlock(station?.b)) harvest(station.i)
+    if (station?.b === B.chest) openChest(station.i)
   }
   $('fly').onclick = fly
   window.addEventListener('blur', () => {
