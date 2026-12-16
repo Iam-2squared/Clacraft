@@ -3,6 +3,8 @@ import {R,H,W,coords,palette,clean,MAX_PLAYERS} from '../src/rules.js'
 // The adapter supplies an iterable of open peers plus synchronous SQLite operations.
 // All edits for one room are serialized before broadcasting, including to the author.
 export function initialize(sql){
+  sql('CREATE TABLE IF NOT EXISTS valley (id INTEGER PRIMARY KEY, sunrise INTEGER NOT NULL)')
+  sql('INSERT OR IGNORE INTO valley (id,sunrise) VALUES (1,?)',Date.now())
   sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
 }
 export const snapshot=sql=>Array.from(sql('SELECT i,b FROM changes'),r=>[r.i,r.b])
@@ -19,7 +21,8 @@ export function join(ws,peers,sql,url){
   const p={id:crypto.randomUUID().slice(0,12),name:clean(url.searchParams.get('name'),14)||'旅人',
     skin:Number(url.searchParams.get('skin'))&7,pos:null,at:Date.now(),budget:40,chat:0,edit:0}
   ws.serializeAttachment(p)
-  send(ws,{t:'hello',id:p.id,time:Date.now(),players:others.map(o=>o.deserializeAttachment()).filter(Boolean).map(view),changes:snapshot(sql)})
+  const epoch=Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise
+  send(ws,{t:'hello',id:p.id,time:Date.now(),epoch,players:others.map(o=>o.deserializeAttachment()).filter(Boolean).map(view),changes:snapshot(sql)})
   broadcast(others,{t:'join',...view(p)})
 }
 export function leave(ws,peers){

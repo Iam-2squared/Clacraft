@@ -13,7 +13,7 @@ export function blocked(w,x,y,z){
   return false
 }
 export function createPlayer(world,last){
-  const p={x:7.5,y:world.floor(7,20)+1.01,z:20.5,yaw:.14,pitch:-.19,vy:0,ground:false,bob:0,stride:0,flight:false,health:10,air:10,hurt:0}
+  const p={x:7.5,y:world.floor(7,20)+1.01,z:20.5,yaw:.075,pitch:-.145,vy:0,ground:false,bob:0,stride:0,flight:false,health:10,air:10,hurt:0}
   if(last&&[last.x,last.y,last.z,last.yaw,last.pitch].every(Number.isFinite)&&!blocked(world,last.x,last.y,last.z)){
     for(const k of ['x','y','z','yaw','pitch','flight','health'])p[k]=last[k]??p[k]
   }

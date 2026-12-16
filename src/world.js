@@ -193,9 +193,17 @@ export class World {
       tree(x,this.top(x,z),z,type,h)
     }
     // A low timber pile on the trail is within reach of a fresh spawn.
-    fill(6,25,17,8,26,21,0)
-    fill(6,25,17,7,25,17,4)
-    this.put(6,26,17,4)
+    fill(6,25,16,8,26,21,0)
+    fill(6,20,16,8,23,16,2)
+    fill(6,24,16,8,24,16,1)
+    this.put(7,25,16,4)
+    this.put(6,25,16,23)
+    for(let z=22;z<=24;z++){
+      for(let x=5;x<=7;x++){
+        const y=this.top(x,z)+1
+        if(flower(this.get(x,y,z)))this.put(x,y,z,0)
+      }
+    }
     for(let i=0;i<W*W;i++)this.scan(i%W-R,Math.floor(i/W)-R)
   }
 }

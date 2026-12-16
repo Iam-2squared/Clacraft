@@ -182,3 +182,34 @@ button.round.on,button.round:active{background:#df9d32b5;border-color:#fff0ac}
  #dialog{max-height:calc(100dvh - var(--safeTop) - var(--safeBottom))}
  .grid,.crafts{max-height:48vh}
 }
+.colors{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
+.colors button{--bg:var(--swatch);--low:#14152255;--hi:#fff5;min-height:32px;padding:0}
+.colors button[aria-pressed=true]{background:#fff0a0}
+.colors button[aria-pressed=true]:after{content:"✓";color:white;font-size:16px;text-shadow:0 1px 2px #233049}
+#members{margin-top:-8px}
+@media(max-height:510px) and (min-aspect-ratio:1/1){
+  #shade{grid-template-rows:minmax(0,1fr)}
+  #dialog header{min-height:44px}
+  #dialog #back{height:32px;width:32px}
+  .content{gap:8px;padding:10px 14px 14px}
+  .content button{min-height:38px}
+  .content label.stack{gap:2px}
+  .colors button{min-height:29px}
+  .modes button{padding-block:8px 10px}
+  .invite .code{padding:2px;font-size:24px}
+  #dialog.inventory{width:min(670px,100%)}
+  .inventory .content{display:grid;grid-template-columns:minmax(0,1fr) 146px;grid-template-rows:39px minmax(0,1fr) 42px;gap:6px 12px;height:calc(100dvh - var(--safeTop) - var(--safeBottom) - 52px);max-height:400px}
+  .inventory .row,.inventory .meta{grid-column:2;grid-row:1;align-self:center}
+  .inventory .row{gap:3px}
+  .inventory .row button{font-size:12px}
+  .inventory .fine{display:none}
+  .inventory .grid,.inventory .crafts,.inventory .empty{grid-column:1;grid-row:1/4;max-height:none;overflow:auto}
+  .inventory .grid{grid-template-columns:repeat(6,1fr);align-content:start}
+  .inventory .slots{grid-column:2;grid-row:2;grid-template-columns:repeat(3,1fr);align-self:center;max-height:100%}
+  .inventory .slots .cell{height:clamp(30px,11vh,46px);padding:3px 0 6px}
+  .inventory .slots img{height:80%;width:auto}
+  .inventory .tools{display:none}
+  .inventory #done{grid-column:2;grid-row:3;font-size:13px}
+  .inventory .crafts button{min-height:59px}
+  #chatLog{max-width:42vw;top:calc(var(--safeTop) + 54px);font-size:11px}
+}

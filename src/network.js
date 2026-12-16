@@ -25,7 +25,7 @@ export class Room {
       if(m.t==='hello'){
         clearTimeout(timer)
         this.id=m.id;this.online=true;this.attempts=0
-        this.timeShift=m.time-Date.now()
+        this.timeShift=m.time-Date.now();this.epoch=m.epoch||m.time
         this.lastPing=Date.now()
       }
       this.dispatch(m)

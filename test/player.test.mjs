@@ -33,3 +33,9 @@ test('survival takes fall damage, creative does not',()=>{
   assert.equal(p.health<10,!creative)
  }
 })
+test('the trail offers wood and an unobstructed placement on first entry',()=>{
+ const p=createPlayer(w),hit=trace(w,p)
+ assert.equal(hit.b,4)
+ assert.equal(w.get(...hit.place),0)
+ assert.ok(!overlaps(p,...hit.place))
+})

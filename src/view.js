@@ -78,7 +78,7 @@ function clouds(){
   return new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.89,fog:false}))
 }
 
-const suits=['#eb723c','#45a86b','#518dd4','#ae6dc9','#eb486a','#d5a33c','#4abbba','#67739a']
+export const suits=['#eb723c','#45a86b','#518dd4','#ae6dc9','#eb486a','#d5a33c','#4abbba','#67739a']
 function avatar(skin){
   const figure=new T.Group(),suit=suits[skin%8],ink='#25283a',leather='#874a32'
   const parts=[]

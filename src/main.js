@@ -1,5 +1,5 @@
 import {World,clamp} from './world.js'
-import {View} from './view.js'
+import {View,suits} from './view.js'
 import {icon,makeAtlas,tint} from './tiles.js'
 import {wordmark,decorate,svg} from './art.js'
 import {bar,canCraft,clean,coords,flower,H,key,names,palette,recipes,seedOf,solid,validRoom,wet,MAX_PLAYERS} from './rules.js'
@@ -142,7 +142,7 @@ function settings(back){
 function help(back){
   const rows=mobileClass()?
    [['左スティック','移動'],['右側をスワイプ','視点を動かす'],['つるはしを長押し','掘る・採取'],['＋','置く・木の実を食べる'],['▲ / ▼','ジャンプ・上昇 / 下降'],['飛','飛行の切り替え'],['バッグ','持ち物・クラフト']]:
-   [['W A S D ・ マウス','移動・視点'],['Space ・ Shift','ジャンプ・ダッシュ'],['左長押し / 右クリック','掘る / 置く・食べる'],['1～9 ・ ホイール','アイテム切り替え'],['E ・ T','持ち物・チャット'],['F ・ Space / Ctrl','飛行・上昇 / 下降'],['Esc / P','メニュー']]
+   [['W A S D ・ マウス','移動・視点'],['Space ・ Shift','ジャンプ・ダッシュ'],['左長押し / 右クリック','掘る / 置く・食べる'],['1～9 ・ ホイール','アイテム切り替え'],['E ・ T','持ち物・チャット'],['F ・ Space / C','飛行・上昇 / 下降'],['Esc / P','メニュー']]
   show('help','遊び方','<div class="helpGrid">'+rows.map(([k,v])=>'<b>'+k+'</b><span>'+v+'</span>').join('')+'</div>'+
     '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>'+
     '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>'+
@@ -196,12 +196,22 @@ function worldMenu(){
 function multiMenu(code=''){
   const list=read('recent',[])
   const shared=validRoom(code)
+  const shades=['みかん','若草','青','紫','赤','金','水色','藍']
+  const colors=suits.map((color,i)=>'<button aria-label="服の色 '+shades[i]+'" data-suit="'+i+'" style="--swatch:'+color+'"></button>').join('')
   show('multiMenu','マルチプレイ','<label class="stack">プレイヤー名<input id="nick" maxlength="14" value="'+esc(opts.name)+'"></label>'+
+   '<div class="colors" aria-label="服の色">'+colors+'</div>'+
    (shared?'<p class="meta">招待されたルーム ・ '+labelMode(code[0]==='C')+'</p>':'')+
    '<div class="joinRow"><input id="code" placeholder="ルームコード" aria-label="ルームコード" autocomplete="off" autocapitalize="characters" maxlength="8" value="'+esc(code)+'"><button id="join" class="blue">参加</button></div>'+
    '<button class="primary" id="host" data-icon="multi">新しいルーム</button>'+
    (list.length?'<div class="fine">最近のルーム</div><div class="saves recent">'+list.map(g=>'<button data-room="'+esc(g.id)+'">'+esc(g.id)+'<small>'+labelMode(g.creative)+'</small></button>').join('')+'</div>':'')+
    '<p class="fine">最大8人 ・ 建築はサーバーに自動保存</p>',home)
+  function updateSkin(){
+    for(const el of dlg.querySelectorAll('[data-suit]')){
+      el.setAttribute('aria-pressed',String(+el.dataset.suit===opts.skin))
+      el.onclick=()=>{opts.skin=+el.dataset.suit;write('options',opts);updateSkin()}
+    }
+  }
+  updateSkin()
   function nick(){opts.name=clean($('nick').value,14)||opts.name;write('options',opts)}
   $('host').onclick=()=>{
     nick()
@@ -233,7 +243,7 @@ function connect(code,host){
       if(!reconnect){
         hide()
         if(host)invite(resume)
-        else tip('ルームに参加しました ・ '+code)
+        else tip(mobileClass()?'ルームに参加しました ・ '+code:'画面をクリックして視点を操作 ・ T チャット')
       }else toast('再接続しました')
     }else if(m.t==='failed'){
       if(game)save(true)
@@ -252,13 +262,20 @@ function connect(code,host){
       apply(m.i,m.b,own)
       if(m.t==='deny'&&m.full)toast('このルームの保存上限に達しました')
     }
+    if(screen==='invite'&&['hello','join','leave'].includes(m.t))roster()
   })
+}
+function roster(){
+  const players=[opts.name+'（自分）',...[...view.players.values()].map(p=>p.tag.textContent)]
+  $('members').textContent=players.join(' ・ ')
+  $('count').textContent=players.length+' / '+MAX_PLAYERS+' 人'
 }
 function invite(back){
   const code=room.code
-  show('invite','ルームと招待','<p class="meta">'+labelMode(game.creative)+' ・ '+(view.players.size+1)+' / '+MAX_PLAYERS+' 人</p><div class="code">'+code+'</div>'+
+  show('invite','ルームと招待','<p class="meta">'+labelMode(game.creative)+' ・ <span id="count"></span></p><div class="fine" id="members"></div><div class="code">'+code+'</div>'+
     '<button id="copy" class="blue">招待リンクをコピー</button><input aria-label="招待リンク" id="url" value="'+invitation(code)+'" readonly hidden>'+
     '<p class="fine">リンクまたはコードを知っている人が参加・編集できます。</p><button class="primary" id="done">ゲームに戻る</button>',back)
+  roster()
   $('copy').onclick=async()=>{
     try{await navigator.clipboard.writeText(invitation(code));toast('リンクをコピーしました')}
     catch{if($('url')){$('url').hidden=false;$('url').select();toast('リンクを選択してコピーしてください')}}
@@ -266,11 +283,12 @@ function invite(back){
   $('done').onclick=resume
 }
 function startGame(g){
+  hit=null;controls.next=0;controls.single=null
   const w=new World(g.seed)
   for(const [i,b] of g.changes||[])w.edit(i,b)
   const p=createPlayer(w,g.player)
   if(room&&!g.player&&g.peers){
-    const [dx,dz]=[[0,0],[.45,1.36],[-.87,1.27],[1.57,1.28],[-1.95,.52],[1.27,0],[-1.11,-.59],[1.52,-1]][g.peers%8]
+    const [dx,dz]=[[0,0],[1.7,1.45],[-1.62,1.39],[.21,2.12],[-2.13,-.4],[1.59,-.23],[-.91,-1.46],[1.39,-1.58]][g.peers%8]
     if(!blocked(w,p.x+dx,p.y,p.z+dz)){p.x+=dx;p.z+=dz}
   }
   const bag=g.bag||{}
@@ -470,7 +488,7 @@ function hud(){
 function tick(t,dt){
   const p=game.p,c=controls,k=c.keys
   if(room){
-    game.phase=((Date.now()+room.timeShift)/1000%DAY)/DAY
+    game.phase=(.17+(Date.now()+room.timeShift-room.epoch)/(1000*DAY))%1
     room.tick(p,t)
   }else if(active())game.phase=(game.phase+dt/DAY)%1
   if(active()){
@@ -557,10 +575,11 @@ function bind(){
       else if(active())pause()
       return
     }
-    if(e.target.closest('input,select,textarea')||e.altKey||e.metaKey||e.ctrlKey&&k!=='ControlLeft')return
+    if(e.target.closest('input,select,textarea')||e.altKey||e.metaKey||e.isComposing)return
     if(k==='KeyE'&&screen==='inventory'&&!e.repeat){resume();return}
     if(k==='KeyP'&&screen==='pauseMenu'&&!e.repeat){resume();return}
     if(!active())return
+    if(e.ctrlKey&&k!=='ControlLeft'&&k!=='KeyW')return
     if(['Space','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyT','KeyE','KeyP'].includes(k))e.preventDefault()
     controls.keys.add(k)
     if(e.repeat)return
@@ -607,7 +626,10 @@ function bind(){
     changed=true
   }
   document.addEventListener('mousemove',e=>{
-    if(document.pointerLockElement===canvas&&(now()-caughtLock>.18||Math.hypot(e.movementX,e.movementY)<120))rotate(e.movementX,e.movementY,.000043)
+    if(document.pointerLockElement!==canvas)return
+    if(caughtLock&&Math.hypot(e.movementX,e.movementY)>120){caughtLock=0;return}
+    caughtLock=0
+    rotate(e.movementX,e.movementY,.000043)
   })
   canvas.onpointermove=e=>{
     if(document.pointerLockElement||drag?.id!==e.pointerId)return
@@ -621,7 +643,8 @@ function bind(){
         if(drag.button===2)use()
         if(drag.button===0){
           actionStart('mine')
-          if(!game.creative)controls.single=hit?.i
+          if(!game.creative&&hit)controls.single=hit.i
+          else if(!hit)controls.mine=false
         }
       }
       drag=null

@@ -49,3 +49,13 @@ test('room limit, bounds, distance and invalid payloads',()=>{
   for(let i=1;i<8;i++)add('user')
   assert.equal(add('extra').closed,4001)
 })
+test('each room has a separate ledger, chat and presence',()=>{
+  const first=room(),other=room()
+  const a=first.add('A'),b=other.add('B')
+  a.emit({t:'move',pos:[0,25,0,0,0]})
+  a.emit({t:'edit',i:key(2,25,-1),b:8,old:0})
+  a.emit({t:'chat',text:'abc'})
+  assert.deepEqual(snapshot(other.sql),[])
+  assert.equal(b.log.length,1)
+  assert.equal(b.log[0].players.length,0)
+})
