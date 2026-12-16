@@ -28,6 +28,26 @@ export class Valley extends DurableObject {
 }
 
 
+async function limitedJson(request) {
+  const reader=request.body?.getReader()
+  if(!reader) return null
+  let size=0
+  const chunks=[]
+  try {
+    for (;;) {
+      const {done,value}=await reader.read()
+      if(done) break
+      size+=value.byteLength
+      if(size>4096){await reader.cancel();return null}
+      chunks.push(value)
+    }
+    const bytes=new Uint8Array(size)
+    let offset=0
+    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } catch {return null}
+}
+
 async function identity(request, env, action) {
   const u = new URL(request.url)
   const headers = {'Cache-Control':'no-store'}
@@ -40,9 +60,7 @@ async function identity(request, env, action) {
   let body
   if(action==='login'){
     if(!request.headers.get('Content-Type')?.startsWith('application/json')) return reply({error:'Invalid input'},400)
-    const raw=await request.text()
-    if(raw.length>4096) return reply({error:'Invalid input'},400)
-    try {body=JSON.parse(raw)} catch {return reply({error:'Invalid input'},400)}
+    body=await limitedJson(request)
     if(!body || !/^20\d{4}$/.test(body.cohortCode) || !/^\d{1,2}$/.test(body.attendanceNumber) || !/^\d{4}$/.test(body.accountPin) || !/^[A-Za-z0-9_-]{43}$/.test(body.attemptId)) return reply({error:'入力を確認してください'},400)
     body={cohortCode:body.cohortCode,attendanceNumber:Number(body.attendanceNumber),accountPin:body.accountPin,attemptId:body.attemptId}
   } else {
@@ -50,14 +68,15 @@ async function identity(request, env, action) {
     body={token}
   }
   try {
-    const upstream=await fetch(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body)})
-    if(!upstream.ok) return reply({error:upstream.status===429?'試行回数の上限です':'認証できませんでした'},upstream.status===429?429:upstream.status===401?401:503)
+    const relay=new Request(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})
+    const upstream=env.KGS_AUTH ? await env.KGS_AUTH.fetch(relay) : await fetch(relay)
+    if(!upstream.ok) return reply({error:upstream.status===429?'試行回数の上限です':'認証できませんでした'},upstream.status===429?429:upstream.status===401?401:upstream.status===400?400:503)
     const data=await upstream.json()
     const cookie='; Path=/; Secure; HttpOnly; SameSite=Strict'
     if(action==='logout') return reply({ok:true},200,{'Set-Cookie':'__Host-clacraft='+cookie+'; Max-Age=0'})
     if(!data.member || typeof data.member.id!=='string' || typeof data.member.name!=='string') return reply({error:'認証応答エラー'},502)
     if(action==='login' && !/^[A-Za-z0-9_-]{43}$/.test(data.token)) return reply({error:'認証応答エラー'},502)
-    return reply({member:data.member},200,action==='login'?{'Set-Cookie':'__Host-clacraft='+data.token+cookie+'; Max-Age=604800'}:{})
+    return reply({member:{name:data.member.name}},200,action==='login'?{'Set-Cookie':'__Host-clacraft='+data.token+cookie+'; Max-Age=604800'}:{})
   } catch {return reply({error:'認証サービスに接続できません'},503)}
 }
 
