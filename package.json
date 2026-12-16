@@ -1,13 +1,19 @@
 {
-  "name":"clacraft",
-  "private":true,
-  "type":"module",
-  "version":"1.0.0",
-  "scripts":{
-    "build":"node tools/build.mjs",
-    "dev":"npm run build && node tools/dev.mjs",
-    "test":"node --test test/*.test.mjs"
+  "name": "clacraft",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "npm run build && node tools/dev.mjs",
+    "test": "node --test test/*.test.mjs",
+    "deploy": "npm run build && node tools/release.mjs --deploy"
   },
-  "dependencies":{"three":"0.180.0"},
-  "devDependencies":{"esbuild":"0.25.12","ws":"8.18.3"}
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "ws": "8.18.3"
+  }
 }

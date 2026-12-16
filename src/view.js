@@ -1,29 +1,30 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {clamp,hash} from './world.js'
-import {Terrain,terrainMaterials} from './mesh.js'
-import {wet} from './rules.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { clamp, hash } from './world.js'
+import { Terrain, terrainMaterials } from './mesh.js'
+import { wet } from './rules.js'
 
-const cube=new T.BoxGeometry()
-const paint=new Map()
-function colorMat(color){
-  if(!paint.has(color))paint.set(color,new T.MeshLambertMaterial({color}))
+const cube = new T.BoxGeometry()
+const paint = new Map()
+function colorMat(color) {
+  if (!paint.has(color)) paint.set(color, new T.MeshLambertMaterial({ color }))
   return paint.get(color)
 }
-function part(parent,x,y,z,sx,sy,sz,color){
-  const block=new T.Mesh(cube,colorMat(color))
-  block.position.set(x,y,z);block.scale.set(sx,sy,sz)
+function part(parent, x, y, z, sx, sy, sz, color) {
+  const block = new T.Mesh(cube, colorMat(color))
+  block.position.set(x, y, z)
+  block.scale.set(sx, sy, sz)
   parent.add(block)
   return block
 }
-const skyVertex=`
+const skyVertex = `
 varying vec3 ray;
 void main(){
   ray = position;
   vec4 p=projectionMatrix * modelViewMatrix * vec4(position,1.);
   gl_Position=p.xyww;
 }`
-const skyFragment=`
+const skyFragment = `
 varying vec3 ray;
 uniform float day;
 uniform vec3 sun;
@@ -48,234 +49,343 @@ void main(){
   gl_FragColor=vec4(col,1.);
   #include <colorspace_fragment>
 }`
-function skyDome(){
-  const material=new T.ShaderMaterial({vertexShader:skyVertex,fragmentShader:skyFragment,
-    uniforms:{day:{value:1},sun:{value:new T.Vector3()},dusk:{value:0}},side:T.BackSide,depthWrite:false})
-  const sky=new T.Mesh(new T.SphereGeometry(260,32,16),material)
-  sky.renderOrder=-20;sky.frustumCulled=false
+function skyDome() {
+  const material = new T.ShaderMaterial({
+    vertexShader: skyVertex,
+    fragmentShader: skyFragment,
+    uniforms: { day: { value: 1 }, sun: { value: new T.Vector3() }, dusk: { value: 0 } },
+    side: T.BackSide,
+    depthWrite: false
+  })
+  const sky = new T.Mesh(new T.SphereGeometry(260, 32, 16), material)
+  sky.renderOrder = -20
+  sky.frustumCulled = false
   return sky
 }
-function clouds(){
-  const geos=[]
-  for(let i=0;i<48;i++){
-    const angle=hash(i,88)*Math.PI*2,r=65+hash(i,78)*140
-    const x=Math.sin(angle)*r,z=Math.cos(angle)*r,y=57+Math.floor(hash(i,90)*30)
-    for(let j=0;j<5;j++){
-      const w=8+Math.floor(hash(i,j)*17),h=2+Math.floor(hash(j+80,i)*7),d=7+Math.floor(hash(i,j+4)*12)
-      const g=new T.BoxGeometry(w,h,d)
-      const col=[]
-      for(let k=0;k<24;k++){
-        const l=[.86,.94,1.12,.76,1,.94][Math.floor(k/4)]
-        col.push(l,l+.02,l+.02)
+function clouds() {
+  const geos = []
+  for (let i = 0; i < 48; i++) {
+    const angle = hash(i, 88) * Math.PI * 2,
+      r = 65 + hash(i, 78) * 140
+    const x = Math.sin(angle) * r,
+      z = Math.cos(angle) * r,
+      y = 57 + Math.floor(hash(i, 90) * 30)
+    for (let j = 0; j < 5; j++) {
+      const w = 8 + Math.floor(hash(i, j) * 17),
+        h = 2 + Math.floor(hash(j + 80, i) * 7),
+        d = 7 + Math.floor(hash(i, j + 4) * 12)
+      const g = new T.BoxGeometry(w, h, d)
+      const col = []
+      for (let k = 0; k < 24; k++) {
+        const l = [0.86, 0.94, 1.12, 0.76, 1, 0.94][Math.floor(k / 4)]
+        col.push(l, l + 0.02, l + 0.02)
       }
-      g.setAttribute('color',new T.Float32BufferAttribute(col,3))
-      g.translate(x+Math.floor(hash(i,j+15)*32),y+h/2+j*.035,z+Math.floor(hash(i+16,j)*16))
+      g.setAttribute('color', new T.Float32BufferAttribute(col, 3))
+      g.translate(
+        x + Math.floor(hash(i, j + 15) * 32),
+        y + h / 2 + j * 0.035,
+        z + Math.floor(hash(i + 16, j) * 16)
+      )
       geos.push(g)
     }
   }
-  const geo=mergeGeometries(geos)
-  for(const g of geos)g.dispose()
-  return new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.89,fog:false}))
+  const geo = mergeGeometries(geos)
+  for (const g of geos) g.dispose()
+  return new T.Mesh(
+    geo,
+    new T.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.89, fog: false })
+  )
 }
 
-export const suits=['#eb723c','#45a86b','#518dd4','#ae6dc9','#eb486a','#d5a33c','#4abbba','#67739a']
-function avatar(skin){
-  const figure=new T.Group(),suit=suits[skin%8],ink='#25283a',leather='#874a32'
-  const parts=[]
-  part(figure,0,.95,0,.56,.61,.34,suit)
-  part(figure,0,1.5,0,.60,.54,.54,suit)
-  part(figure,0,1.48,-.27,.49,.33,.05,'#ffce94')
-  for(const sign of [-1,1]){
-    part(figure,sign*.12,1.51,-.31,.056,.085,.04,ink)
-    const leg=part(figure,sign*.148,.36,0,.255,.61,.28,ink)
-    const arm=part(figure,sign*.37,.94,0,.166,.56,.27,suit)
-    parts.push(leg,arm)
-    part(figure,sign*.15,.08,0,.26,.16,.33,leather)
+export const suits = ['#eb723c', '#45a86b', '#518dd4', '#ae6dc9', '#eb486a', '#d5a33c', '#4abbba', '#67739a']
+function avatar(skin) {
+  const figure = new T.Group(),
+    suit = suits[skin % 8],
+    ink = '#25283a',
+    leather = '#874a32'
+  const parts = []
+  part(figure, 0, 0.95, 0, 0.56, 0.61, 0.34, suit)
+  part(figure, 0, 1.5, 0, 0.6, 0.54, 0.54, suit)
+  part(figure, 0, 1.48, -0.27, 0.49, 0.33, 0.05, '#ffce94')
+  for (const sign of [-1, 1]) {
+    part(figure, sign * 0.12, 1.51, -0.31, 0.056, 0.085, 0.04, ink)
+    const leg = part(figure, sign * 0.148, 0.36, 0, 0.255, 0.61, 0.28, ink)
+    const arm = part(figure, sign * 0.37, 0.94, 0, 0.166, 0.56, 0.27, suit)
+    parts.push(leg, arm)
+    part(figure, sign * 0.15, 0.08, 0, 0.26, 0.16, 0.33, leather)
   }
-  part(figure,0,1.74,-.1,.68,.12,.66,'#ffbe42')
-  part(figure,0,1.21,0,.66,.14,.45,'#ffe67b')
-  part(figure,0,.97,.23,.45,.54,.24,leather)
-  figure.userData.parts=parts
+  part(figure, 0, 1.74, -0.1, 0.68, 0.12, 0.66, '#ffbe42')
+  part(figure, 0, 1.21, 0, 0.66, 0.14, 0.45, '#ffe67b')
+  part(figure, 0, 0.97, 0.23, 0.45, 0.54, 0.24, leather)
+  part(figure, 0, 1.114, 0.36, 0.48, 0.18, 0.05, '#b36c42')
+  part(figure, 0, 1.04, 0.396, 0.085, 0.13, 0.027, '#f6bc5b')
+  part(figure, 0, 0.88, 0.36, 0.3, 0.14, 0.05, '#6c392a')
+  part(figure, 0, 1.66, 0.276, 0.18, 0.14, 0.02, '#ffb740')
+  figure.userData.parts = parts
   return figure
 }
-function bunny(){
-  const animal=new T.Group(),fur='#fff5dc'
-  part(animal,0,.31,0,.50,.47,.69,fur)
-  part(animal,0,.56,.31,.51,.44,.46,fur)
-  part(animal,0,.32,-.37,.24,.2,.24,fur)
-  for(const k of [-1,1]){
-    part(animal,k*.15,.91,.26,.135,.42,.13,fur)
-    part(animal,k*.15,.92,.33,.074,.30,.02,'#ffab94')
-    part(animal,k*.155,.61,.553,.069,.084,.03,'#302733')
-    part(animal,k*.18,.097,.18,.16,.17,.43,fur)
+const shadowShape = new T.PlaneGeometry(0.72, 0.78)
+const shadowInk = new T.MeshBasicMaterial({
+  color: 0x221937,
+  transparent: true,
+  opacity: 0.26,
+  depthWrite: false
+})
+function bunny() {
+  const animal = new T.Group(),
+    fur = '#fff5dc'
+  part(animal, 0, 0.31, 0, 0.5, 0.47, 0.69, fur)
+  part(animal, 0, 0.56, 0.31, 0.51, 0.44, 0.46, fur)
+  part(animal, 0, 0.32, -0.37, 0.24, 0.2, 0.24, fur)
+  for (const k of [-1, 1]) {
+    part(animal, k * 0.15, 0.91, 0.26, 0.135, 0.42, 0.13, fur)
+    part(animal, k * 0.15, 0.92, 0.33, 0.074, 0.3, 0.02, '#ffab94')
+    part(animal, k * 0.155, 0.61, 0.553, 0.069, 0.084, 0.03, '#302733')
+    part(animal, k * 0.18, 0.097, 0.18, 0.16, 0.17, 0.43, fur)
   }
-  part(animal,0,.49,.56,.096,.065,.045,'#ff9586')
+  part(animal, 0, 0.49, 0.56, 0.096, 0.065, 0.045, '#ff9586')
+  const shadow = new T.Mesh(shadowShape, shadowInk)
+  shadow.rotation.x = -Math.PI / 2
+  shadow.name = 'contact'
+  animal.add(shadow)
   return animal
 }
 export class View {
-  constructor(canvas,atlas){
-    this.renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance',alpha:false})
-    this.scene=new T.Scene()
-    this.camera=new T.PerspectiveCamera(64,1,.045,350)
-    this.camera.rotation.order='YXZ'
-    this.scene.fog=new T.Fog('#c1ebfa',35,138)
-    this.mats=terrainMaterials(atlas)
-    this.sky=skyDome();this.cloud=clouds()
-    this.hemi=new T.HemisphereLight(0xfff8eb,0xb2e2ff,2.1)
-    this.sun=new T.DirectionalLight(0xffe3b0,2.16)
-    this.sun.position.set(-6,10,4)
-    this.scene.add(this.sky,this.cloud,this.hemi,this.sun)
-    this.outline=new T.LineSegments(new T.EdgesGeometry(cube),new T.LineBasicMaterial({color:0xfff4b2,transparent:true,opacity:.96}))
+  constructor(canvas, atlas) {
+    this.renderer = new T.WebGLRenderer({
+      canvas,
+      antialias: false,
+      powerPreference: 'high-performance',
+      alpha: false
+    })
+    this.scene = new T.Scene()
+    this.camera = new T.PerspectiveCamera(64, 1, 0.045, 350)
+    this.camera.rotation.order = 'YXZ'
+    this.scene.fog = new T.Fog('#c1ebfa', 35, 138)
+    this.mats = terrainMaterials(atlas)
+    this.sky = skyDome()
+    this.cloud = clouds()
+    this.hemi = new T.HemisphereLight(0xfff8eb, 0xb2e2ff, 2.1)
+    this.sun = new T.DirectionalLight(0xffe3b0, 2.16)
+    this.sun.position.set(-6, 10, 4)
+    this.scene.add(this.sky, this.cloud, this.hemi, this.sun)
+    this.outline = new T.LineSegments(
+      new T.EdgesGeometry(cube),
+      new T.LineBasicMaterial({ color: 0xfff4b2, transparent: true, opacity: 0.96 })
+    )
     this.outline.scale.setScalar(1.008)
     this.scene.add(this.outline)
-    this.players=new Map()
-    this.wildlife=[]
-    this.dust=[]
-    this.quality=1
-    this.scale=1
+    this.players = new Map()
+    this.wildlife = []
+    this.dust = []
+    this.quality = 1
+    this.scale = 1
     this.resize()
   }
-  resize(){
-    const ratio=Math.min(window.devicePixelRatio||1,[.72,1.18,1.75][this.quality],Math.sqrt([820000,1850000,3450000][this.quality]/(innerWidth*innerHeight)))
-    this.renderer.setPixelRatio(ratio*this.scale)
-    this.renderer.setSize(innerWidth,innerHeight,false)
-    this.camera.aspect=innerWidth/innerHeight
+  resize() {
+    const ratio = Math.min(
+      window.devicePixelRatio || 1,
+      [0.72, 1.18, 1.75][this.quality],
+      Math.sqrt([820000, 1850000, 3450000][this.quality] / (innerWidth * innerHeight))
+    )
+    this.renderer.setPixelRatio(ratio * this.scale)
+    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.camera.aspect = innerWidth / innerHeight
     this.camera.updateProjectionMatrix()
   }
-  setWorld(w,menu){
-    if(this.terrain)this.terrain.dispose()
-    for(const e of [...this.wildlife,...this.dust])e.removeFromParent()
-    this.wildlife=[];this.dust=[]
-    this.world=w
-    this.menu=menu
-    this.terrain=new Terrain(this.scene,w,this.mats)
-    this.outline.visible=false
-    this.camera.fov=menu?55:73
+  setWorld(w, menu) {
+    if (this.terrain) this.terrain.dispose()
+    for (const e of [...this.wildlife, ...this.dust]) e.removeFromParent()
+    this.wildlife = []
+    this.dust = []
+    this.world = w
+    this.menu = menu
+    this.terrain = new Terrain(this.scene, w, this.mats)
+    this.outline.visible = false
+    this.camera.fov = menu ? 55 : 73
     this.camera.updateProjectionMatrix()
-    if(menu){
-      this.camera.position.set(0,30.15,32.25)
-      this.camera.rotation.set(-.088,0,0,'YXZ')
-      this.terrain.update(0,31,126,300,true)
+    if (menu) {
+      this.camera.position.set(0, 30.15, 32.25)
+      this.camera.rotation.set(-0.088, 0, 0, 'YXZ')
+      this.terrain.update(0, 31, 126, 300, true)
     }
-    for(const [x,z,a] of [[-4,24,.72],[6,22,-.8],[13,12,-1.2],[-7,18,1],[26,7,.44],[-17,25,2.5],[8,-18,.54],[-29,-17,1.38]]){
-      const e=bunny()
+    for (const [x, z, a] of [
+      [-4, 24, 0.72],
+      [6, 22, -0.8],
+      [13, 12, -1.2],
+      [-7, 18, 1],
+      [26, 7, 0.44],
+      [-17, 25, 2.5],
+      [8, -18, 0.54],
+      [-29, -17, 1.38]
+    ]) {
+      const e = bunny()
       this.wildlife.push(e)
-      e.rotation.y=a;e.position.set(x+.5,w.floor(x,z)+1,z+.5)
-      e.userData={x,z}
+      e.rotation.y = a
+      e.position.set(x + 0.5, w.floor(x, z) + 1, z + 0.5)
+      e.userData = { x, z }
       this.scene.add(e)
     }
-    if(menu)this.wildlife[0].scale.setScalar(1.28)
+    if (menu) this.wildlife[0].scale.setScalar(1.28)
   }
-  change(x,y,z,b,color){
-    this.terrain.invalidate(x,z)
-    if(!b&&color){
-      for(let j=0;j<7;j++){
-        const e=part(this.scene,x+Math.random(),y+.6,z+Math.random(),.11,.11,.11,color)
-        e.userData={speed:new T.Vector3((Math.random()-.5)*3,Math.random()*2,(Math.random()-.5)*3),life:.38}
+  change(x, y, z, b, color) {
+    this.terrain.invalidate(x, z)
+    if (!b && color) {
+      for (let j = 0; j < 7; j++) {
+        const e = part(this.scene, x + Math.random(), y + 0.6, z + Math.random(), 0.11, 0.11, 0.11, color)
+        e.userData = {
+          speed: new T.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3),
+          life: 0.38
+        }
         this.dust.push(e)
       }
     }
   }
-  peer(id,info){
-    if(this.players.has(id))this.drop(id)
-    const entity=avatar(info.skin)
-    const tag=document.createElement('span')
-    tag.className='nameplate';tag.textContent=info.name
+  peer(id, info) {
+    if (this.players.has(id)) this.drop(id)
+    const entity = avatar(info.skin)
+    const tag = document.createElement('span')
+    tag.className = 'nameplate'
+    tag.textContent = info.name
     document.getElementById('labels').append(tag)
     this.scene.add(entity)
-    entity.visible=false
-    this.players.set(id,{entity,tag,pos:null})
-    if(info.pos)this.move(id,info.pos)
+    entity.visible = false
+    this.players.set(id, { entity, tag, pos: null })
+    if (info.pos) this.move(id, info.pos)
   }
-  move(id,pos){
-    const p=this.players.get(id)
-    if(!p)return
-    if(!p.pos)p.entity.position.set(...pos.slice(0,3))
-    p.pos=pos
+  move(id, pos) {
+    const p = this.players.get(id)
+    if (!p) return
+    if (!p.pos) p.entity.position.set(...pos.slice(0, 3))
+    p.pos = pos
   }
-  drop(id){
-    const p=this.players.get(id)
-    if(!p)return
-    p.entity.removeFromParent();p.tag.remove()
+  drop(id) {
+    const p = this.players.get(id)
+    if (!p) return
+    p.entity.removeFromParent()
+    p.tag.remove()
     this.players.delete(id)
   }
-  clear(){for(const id of this.players.keys())this.drop(id)}
-  draw(time,dt,player,hit,phase=.42){
-    const cam=this.camera,menu=this.menu
-    if(menu){
-      const portrait=cam.aspect<.92
-      cam.position.x=portrait?4.0:0
-      cam.rotation.y=(portrait?-.262:0)+.016*Math.sin(time*.11)
-    }else{
-      cam.position.set(player.x,player.y+1.56+player.bob,player.z)
-      cam.rotation.set(player.pitch,player.yaw,0,'YXZ')
+  clear() {
+    for (const id of this.players.keys()) this.drop(id)
+  }
+  draw(time, dt, player, hit, phase = 0.42) {
+    const cam = this.camera,
+      menu = this.menu
+    if (menu) {
+      const portrait = cam.aspect < 0.92
+      cam.position.x = portrait ? 4.0 : 0
+      cam.rotation.y = (portrait ? -0.262 : 0) + 0.016 * Math.sin(time * 0.11)
+    } else {
+      cam.position.set(player.x, player.y + 1.56 + player.bob, player.z)
+      cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
     }
-    const {x,y,z}=cam.position
-    const underwater=wet(this.world.get(Math.floor(x),Math.floor(y),Math.floor(z)))
-    const range=menu?126:[45,73,107][this.quality]
-    if(!menu)this.terrain.update(x,z,range,5)
-    const sky=this.sky.material.uniforms
-    const elevation=menu?.7:Math.sin(phase*Math.PI*2)
-    const day=menu?1:clamp(.44+elevation*1.9,.047,1)
-    const dusk=menu?.08:clamp(1-Math.abs(elevation)*3.5)
+    const { x, y, z } = cam.position
+    const underwater = wet(this.world.get(Math.floor(x), Math.floor(y), Math.floor(z)))
+    const range = menu ? 126 : [45, 73, 107][this.quality]
+    if (!menu) this.terrain.update(x, z, range, 5)
+    const sky = this.sky.material.uniforms
+    const elevation = menu ? 0.7 : Math.sin(phase * Math.PI * 2)
+    const day = menu ? 1 : clamp(0.44 + elevation * 1.9, 0.047, 1)
+    const dusk = menu ? 0.08 : clamp(1 - Math.abs(elevation) * 3.5)
     this.sky.position.copy(cam.position)
-    sky.day.value=day;sky.dusk.value=dusk
-    if(menu)sky.sun.value.set(-.57,.246,-1).normalize()
-    else sky.sun.value.set(-Math.cos(phase*6.283),elevation,-.42).normalize().multiplyScalar(elevation<0?-1:1)
-    this.cloud.position.set(x+Math.sin(time*.014)*16,0,z)
-    this.cloud.material.color.setRGB(.12+.93*day,.14+.86*day-dusk*.18,.21+.75*day-dusk*.23)
-    this.hemi.intensity=.61+day*1.7;this.sun.intensity=day*2.1
-    const fog=this.scene.fog
-    fog.color.setRGB(.04+.59*day+.22*dusk,.08+.78*day-.14*dusk,.17+.83*day-.26*dusk)
-    fog.near=range*(menu?.31:.35);fog.far=range*(menu?1.31:1.03)
-    const {sunlight,seconds,lamps}=this.mats.uniforms
-    seconds.value=time
-    const light=clamp(day,.16,1)
-    sunlight.value.set(light+.085*dusk,light*.925+.072-.1*dusk,light*.86+.13-.11*dusk)
-    this.sky.visible=this.cloud.visible=!underwater
-    if(underwater){
-      fog.color.setRGB(.02,.27*light,.42*light);fog.near=.5;fog.far=17
+    sky.day.value = day
+    sky.dusk.value = dusk
+    if (menu) sky.sun.value.set(-0.57, 0.246, -1).normalize()
+    else
+      sky.sun.value
+        .set(-Math.cos(phase * 6.283), elevation, -0.42)
+        .normalize()
+        .multiplyScalar(elevation < 0 ? -1 : 1)
+    this.cloud.position.set(x + Math.sin(time * 0.014) * 16, 0, z)
+    this.cloud.material.color.setRGB(
+      0.12 + 0.93 * day,
+      0.14 + 0.86 * day - dusk * 0.18,
+      0.21 + 0.75 * day - dusk * 0.23
+    )
+    this.hemi.intensity = 0.61 + day * 1.7
+    this.sun.intensity = day * 2.1
+    const fog = this.scene.fog
+    fog.color.setRGB(
+      0.04 + 0.59 * day + 0.22 * dusk,
+      0.08 + 0.78 * day - 0.14 * dusk,
+      0.17 + 0.83 * day - 0.26 * dusk
+    )
+    fog.near = range * (menu ? 0.31 : 0.35)
+    fog.far = range * (menu ? 1.31 : 1.03)
+    const { sunlight, seconds, lamps } = this.mats.uniforms
+    seconds.value = time
+    const light = clamp(day, 0.16, 1)
+    sunlight.value.set(
+      light + 0.085 * dusk,
+      light * 0.925 + 0.072 - 0.1 * dusk,
+      light * 0.86 + 0.13 - 0.11 * dusk
+    )
+    this.sky.visible = this.cloud.visible = !underwater
+    if (underwater) {
+      fog.color.setRGB(0.02, 0.27 * light, 0.42 * light)
+      fog.near = 0.5
+      fog.far = 17
       this.renderer.setClearColor(fog.color)
-      sunlight.value.multiply(new T.Vector3(.47,.86,1))
+      sunlight.value.multiply(new T.Vector3(0.47, 0.86, 1))
     }
-    const nearby=[]
-    for(const c of this.terrain.chunks.values())for(const a of c.lights){
-      const d=(a[0]-x)**2+(a[1]-y)**2+(a[2]-z)**2
-      if(d<1600)nearby.push([d,a])
-    }
-    nearby.sort((a,b)=>a[0]-b[0])
-    lamps.value.forEach((p,i)=>p.set(...(nearby[i]?.[1]||[0,-400,0])))
-    this.outline.visible=!!hit&&!menu
-    if(hit)this.outline.position.set(hit.x+.5,hit.y+.5,hit.z+.5)
+    const nearby = []
+    for (const c of this.terrain.chunks.values())
+      for (const a of c.lights) {
+        const d = (a[0] - x) ** 2 + (a[1] - y) ** 2 + (a[2] - z) ** 2
+        if (d < 1600) nearby.push([d, a])
+      }
+    nearby.sort((a, b) => a[0] - b[0])
+    lamps.value.forEach((p, i) => p.set(...(nearby[i]?.[1] || [0, -400, 0])))
+    this.outline.visible = !!hit && !menu
+    if (hit) this.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)
     cam.updateMatrixWorld()
-    for(const [id,p] of this.players){
-      if(!p.pos){p.tag.hidden=true;continue}
-      const e=p.entity,a=p.pos
-      const dest=new T.Vector3(a[0],a[1],a[2])
-      const moving=e.position.distanceToSquared(dest)>.001
-      e.position.lerp(dest,1-Math.exp(-dt*15))
-      e.rotation.y=a[3]
-      e.userData.parts.forEach((limb,j)=>limb.rotation.x=moving?Math.sin(time*13)*.44*(j===0||j===3?1:-1):0)
-      const d=e.position.distanceTo(cam.position)
-      e.visible=d>.58&&d<range
-      const q=e.position.clone().add(new T.Vector3(0,2.05,0)).project(cam)
-      p.tag.hidden=!e.visible||q.z>1||q.z<0||d>45
-      p.tag.style.left=(q.x+1)*50+'%';p.tag.style.top=(1-q.y)*50+'%'
+    for (const [id, p] of this.players) {
+      if (!p.pos) {
+        p.tag.hidden = true
+        continue
+      }
+      const e = p.entity,
+        a = p.pos
+      const dest = new T.Vector3(a[0], a[1], a[2])
+      const moving = e.position.distanceToSquared(dest) > 0.001
+      e.position.lerp(dest, 1 - Math.exp(-dt * 15))
+      e.rotation.y = a[3]
+      e.userData.parts.forEach(
+        (limb, j) =>
+          (limb.rotation.x = moving ? Math.sin(time * 13) * 0.44 * (j === 0 || j === 3 ? 1 : -1) : 0)
+      )
+      const d = e.position.distanceTo(cam.position)
+      e.visible = d > 0.58 && d < range
+      const q = e.position
+        .clone()
+        .add(new T.Vector3(0, 2.05, 0))
+        .project(cam)
+      p.tag.hidden = !e.visible || q.z > 1 || q.z < 0 || d > 45
+      p.tag.style.left = (q.x + 1) * 50 + '%'
+      p.tag.style.top = (1 - q.y) * 50 + '%'
     }
-    this.wildlife.forEach((e,i)=>{
-      const {x,z}=e.userData,y=this.world.floor(x,z)
-      e.visible=y>=19&&y<35
-      const jump=Math.max(0,Math.sin(time*2.5+i*3)-.77)
-      e.position.y=y+1+jump*1.25
-      e.rotation.y+=dt*.28*Math.sin(time+i)
+    this.wildlife.forEach((e, i) => {
+      const { x, z } = e.userData,
+        y = this.world.floor(x, z)
+      e.visible = y >= 19 && y < 35
+      const jump = Math.max(0, Math.sin(time * 2.5 + i * 3) - 0.77) * 1.25
+      e.position.y = y + 1 + jump
+      const shadow = e.getObjectByName('contact')
+      shadow.position.y = (0.012 - jump) / e.scale.y
+      shadow.scale.setScalar(1 - jump * 0.71)
+      e.rotation.y += dt * 0.28 * Math.sin(time + i)
     })
-    this.dust=this.dust.filter(e=>{
-      e.userData.speed.y-=dt*10
-      e.position.addScaledVector(e.userData.speed,dt)
-      e.rotation.x+=dt*6
-      if((e.userData.life-=dt)<=0){e.removeFromParent();return false}
+    this.dust = this.dust.filter((e) => {
+      e.userData.speed.y -= dt * 10
+      e.position.addScaledVector(e.userData.speed, dt)
+      e.rotation.x += dt * 6
+      if ((e.userData.life -= dt) <= 0) {
+        e.removeFromParent()
+        return false
+      }
       return true
     })
-    this.renderer.render(this.scene,cam)
+    this.renderer.render(this.scene, cam)
   }
 }
