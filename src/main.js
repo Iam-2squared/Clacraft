@@ -345,8 +345,12 @@ function connect(world) {
     cancel
   )
   $('cancel').onclick = cancel
-  room = new Room(code, opts.name, opts.skin, (m) => {
+  room = new Room(code, opts.skin, (m) => {
     if (m.t === 'hello') {
+      if (m.name && kgsMember) {
+        opts.name = kgsMember.name = m.name
+        $('memberName').textContent = m.name
+      }
       const reconnect = !!game
       const saved = read('save:' + saveId, {})
       const state = {
@@ -1148,21 +1152,16 @@ async function kgsRequest(action, body = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || '認証できませんでした'), {status:res.status})
   return data
 }
-function editPlayerName() {
-  $('nameForm').hidden = false
-  $('worldChoices').hidden = true
-  $('editName').hidden = true
-  $('playerName').value = kgsMember?.name || ''
-  $('playerName').focus()
-}
 function setSession(member) {
   kgsMember = member
   $('kgsForm').hidden = !!member
   $('signedIn').hidden = !member
   $('loginIntro').textContent = member ? 'ログイン中' : 'KGSアカウントでログイン'
   $('memberName').textContent = member?.name || ''
-  $('nameForm').hidden = !member || !!member.name
-  $('worldChoices').hidden = $('editName').hidden = !member?.name
+  $('worldChoices').hidden = !member
+  $('displayNotice').textContent = !member ? '' : member.hasDisplayName
+    ? 'ワールドに入ると、KGSの表示名が一緒に遊ぶプレイヤーに表示されます。'
+    : 'KGSで表示名を設定していないため、ワールドでは仮名が表示されます。'
   if (member?.name) opts.name = member.name
 }
 function enterWorld(code) {
@@ -1200,23 +1199,6 @@ function boot() {
   $('enterSurvival').onclick = () => enterWorld(SHARED_WORLD)
   $('enterCreative').onclick = () => enterWorld(FLAT_WORLD)
   $('signOut').onclick = signOut
-  $('editName').onclick = editPlayerName
-  $('nameForm').onsubmit = async e => {
-    e.preventDefault()
-    if (!kgsMember) return
-    const epoch = signInEpoch
-    $('saveName').disabled = true
-    $('kgsError').textContent = ''
-    try {
-      const {member} = await kgsRequest('profile',{name:$('playerName').value})
-      if (epoch === signInEpoch) {
-        setSession(member)
-        $('enterSurvival').focus()
-      }
-    } catch (err) {
-      if (epoch === signInEpoch) $('kgsError').textContent = err.message
-    } finally { $('saveName').disabled = false }
-  }
   $('kgsForm').onsubmit = async e => {
     e.preventDefault()
     const epoch = ++signInEpoch, submit = $('kgsSubmit'), pin = $('kgsPin')

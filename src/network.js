@@ -10,13 +10,13 @@ export function invitation(code) {
   return location.origin + '/?room=' + code
 }
 export class Room {
-  constructor(code, name, skin, dispatch) {
+  constructor(code, skin, dispatch) {
     if (!validRoom(code)) throw Error('Invalid room')
     this.code = code
     this.dispatch = dispatch
     const url = new URL('/api/room', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.search = new URLSearchParams({ room: code, name, skin })
+    url.search = new URLSearchParams({ room: code, skin, display: 'kgs' })
     this.url = url
     this.attempts = 0
     this.timeShift = 0
@@ -58,7 +58,7 @@ export class Room {
               ? 'ルームは満員です。'
               : e.code === 4002
                 ? '接続情報を確認してください。'
-                : e.code === 4005 ? 'プレイヤー名を設定してください。' : e.code === 4004 ? 'ログインの期限が切れました。' : '接続できませんでした。ログイン状態を確認してください。'
+                : e.code === 4005 ? 'このページを再読み込みして参加してください。' : e.code === 4004 ? 'ログインの期限が切れました。' : '接続できませんでした。ログイン状態を確認してください。'
         })
         return
       }

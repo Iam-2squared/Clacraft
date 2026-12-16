@@ -8,7 +8,7 @@ function room() {
     sql = (q, ...args) => db.prepare(q).all(...args)
   initialize(sql)
   const peers = []
-  function add(name) {
+  function add(name, kgsName) {
     const peer = {
       readyState: 1,
       log: [],
@@ -29,7 +29,7 @@ function room() {
       }
     }
     peers.push(peer)
-    join(peer, peers, sql, new URL('https://test/?name=' + name))
+    join(peer, peers, sql, new URL('https://test/?name=' + name), undefined, !!kgsName, {kgsName})
     return peer
   }
   return { peers, sql, add }
@@ -82,4 +82,15 @@ test('each room has a separate ledger, chat and presence', () => {
   assert.deepEqual(snapshot(other.sql), [])
   assert.equal(b.log.length, 1)
   assert.equal(b.log[0].players.length, 0)
+})
+
+test('join, roster and chat use untruncated KGS names supplied by the server', () => {
+  const { add } = room()
+  const name = 'Ａｏ  太郎🌱 — 星を見にいこう'
+  const a = add('Spoof', name), b = add('Spoof2', 'みどり')
+  assert.equal(a.log[0].name, name)
+  assert.equal(b.log[0].players[0].name, name)
+  assert.equal(a.log.at(-1).name, 'みどり')
+  a.emit({ t: 'chat', name: 'Spoof', text: 'こんにちは' })
+  assert.equal(b.log.at(-1).name, name)
 })

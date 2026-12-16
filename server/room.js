@@ -31,7 +31,8 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
   }
   const p = {
     id: crypto.randomUUID().slice(0, 12),
-    name: clean(url.searchParams.get('name'), 14) || '旅人',
+    name: options.kgsName || clean(url.searchParams.get('name'), 14) || '旅人',
+    kgsName: !!options.kgsName,
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
     expiresAt,
@@ -47,6 +48,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
   send(ws, {
     t: 'hello',
     id: p.id,
+    name: p.name,
     time: Date.now(),
     epoch,
     players: others
