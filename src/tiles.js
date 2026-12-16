@@ -1,3 +1,4 @@
+import { paintItem } from './item-art.js'
 import { hash } from './world.js'
 import { blocks, blockData } from './block-catalog.js'
 import { B, flower, tool } from './rules.js'
@@ -37,10 +38,10 @@ export const tint = [
   '#adbcd1',
   '#55fcee',
   '#af7445', '#75747c', '#e5c689', '#bf7255', '#d18a54', '#515766', '#aa6e44', '#383842',
-  ...blocks.map(row=>row[4])
 ]
+for(const row of blocks)tint[row[0]]=row[4]
 tint[B.chest] = '#bc773a'
-export const ATLAS_ROWS = 16
+export const ATLAS_ROWS = 32
 const grassSide = 120, logEnd = 121, benchTop = 122, furnaceTop = 123
 const chestTop = 116
 const decorativeTiles = [grassSide, logEnd, benchTop, furnaceTop, chestTop]
@@ -81,6 +82,7 @@ export function makeAtlas() {
       for (let i = 0; i <= steps; i++)
         px(Math.round(x + ((x2 - x) * i) / steps), Math.round(y + ((y2 - y) * i) / steps), col)
     }
+    if(paintItem(motif,tint[b],px,shade))continue
     if (motif === 'seed') {
       for(const [x,y] of [[5,5],[9,4],[11,8],[5,10],[8,10],[10,12],[4,8]]) {
         px(x,y,shade(tint[b],0.72),3,2)
@@ -272,6 +274,34 @@ export function makeAtlas() {
         if (b === 7 || b === 31) f = 0.93 + 0.1 * r(x >> 2, y)
         const edge = Math.min(x,y,15-x,15-y)
         const d = Math.abs(x-7.5) + Math.abs(y-7.5)
+        if(motif==='ore'){
+          if(r(x>>1,y>>1,98)<.76)col='#6c7884'
+          else f*=y%2===0?1.15:.84
+        }
+        if(motif==='felt')f*=(x+y)%4===0?.85:q<.45?1.11:.96
+        if(motif==='stained'){
+          if(edge===0)f*=.67
+          else if([6,7,20,21].includes(x+y))f*=1.35
+          else if((x+y)%3!==0)continue
+          else f*=1.04
+        }
+        if(motif==='glaze'){
+          if(edge===0)f*=.71
+          else if(edge===1)f*=1.22
+          if(Math.round(d)===6||d<=2)col='#fff1bd'
+        }
+        if(motif==='vault'){
+          if(edge===0)f*=.53
+          else if(edge===1)f*=1.23
+          else if(d<=3||Math.floor(d)===5)f*=.76
+          else if((x+y)%8<2)f*=1.15
+        }
+        if(motif==='beacon'){
+          if(edge===0 || edge===2&&d>9)col='#4c3542'
+          else if(edge===1)col='#d78a44'
+          else if(d<=2)col='#fff7d4'
+          else f*=d<6?1.27:.9
+        }
         if (motif === 'brick' || motif === 'moss') {
           const row = y % 5, off = (x + 5 * Math.floor(y/5)) % 8
           f *= row === 4 || !off ? 0.62 : row === 0 ? 1.13 : 1 + 0.15 * (m - 0.5)

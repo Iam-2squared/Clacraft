@@ -1,3 +1,4 @@
+import { kilnExtras } from './expansion.js'
 import { B } from './rules.js'
 
 // A kiln batch belongs to the existing per-account/per-world inventory.
@@ -19,7 +20,8 @@ export const smelting = [
   { input: B.copperPlate, output: B.riveted, seconds: 9 },
   { input: B.sandstone, output: B.white, seconds: 8 },
   { input: B.wheat, amount: 3, output: B.bread, seconds: 8 },
-  { input: B.radish, output: B.roastRadish, seconds: 5 }
+  { input: B.radish, output: B.roastRadish, seconds: 5 },
+  ...kilnExtras
 ]
 export const fuels = [[B.board, 1], [B.log, 1], [B.charcoal, 1], [B.darkBoard, 1], [B.whiteBoard, 1]]
 

@@ -1,3 +1,4 @@
+import { expansionRecipes,gearSpecs } from './expansion.js'
 import { blocks, blockData } from './block-catalog.js'
 
 // Save IDs are append-only. Coordinates are centred on the valley.
@@ -96,8 +97,8 @@ export const names = [
   '磨いた玄武岩',
   '木箱ブロック',
   '木炭',
-  ...blocks.map(row=>row[2])
 ]
+for(const row of blocks)names[row[0]]=row[2]
 names[B.chest] = 'チェスト'
 export const palette = [
   1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 7,
@@ -105,17 +106,17 @@ export const palette = [
   B.chest, ...blocks.filter(row=>!row[6]).map(row=>row[0])
 ]
 export const bar = [1, 4, 8, 3, 10, 11, 16, 5, 23]
-export const tool = b => b === B.pick || b === B.drill
+export const tool = b => !!gearSpecs[b]
 const placeableIds = new Set(palette)
 export const placeable = b => placeableIds.has(b)
 const quickFarmItems = new Set([B.wheatSeed,B.radishSeed,B.radish,B.bread,B.roastRadish])
-export const quickItem = b => placeable(b) || quickFarmItems.has(b)
+export const quickItem = b => placeable(b) || quickFarmItems.has(b) || blockData[b]?.[6]==='item' || tool(b)
 export const storableItem = b => quickItem(b) || tool(b) || b === B.wheat || b === B.charcoal
 export const farmItems = Object.freeze([B.wheatSeed,B.radishSeed,B.wheat,B.radish,B.bread,B.roastRadish])
 const glassIds = new Set([B.window,B.smokeGlass,B.aquaGlass,B.amberGlass,B.latticeGlass])
-export const glassBlock = b => glassIds.has(b)
+export const glassBlock = b => glassIds.has(b)||blockData[b]?.[5]==='stained'
 const lightIds = new Set([B.lamp,B.crystalLamp,B.paperLamp])
-export const lightBlock = b => lightIds.has(b)
+export const lightBlock = b => lightIds.has(b)||blockData[b]?.[5]==='beacon'
 const categories = {
   '自然': [1,2,5,6,7,14,15,19,20,21,22,23,24,25,29,30,31],
   '石材': [3,9,16,18,26,27,28,36,39],
@@ -124,7 +125,7 @@ const categories = {
   'ガラス': [10],
   '装飾': [11,13,17,37],
   '設備': [32,33,34,35,41,B.chest],
-  '農業・食料': []
+  '農業・食料': [],'鉱石・素材':[],'道具・剣':[32,33],'防具':[],'織物':[]
 }
 const basicCategory = Object.fromEntries(Object.entries(categories).flatMap(([category,ids])=>ids.map(id=>[id,category])))
 export const blockCategory = b => blockData[b]?.[3] ?? basicCategory[b] ?? 'その他'
@@ -268,7 +269,8 @@ export const recipes = [
   [B.leaf, 2, [[B.grass, 1], [B.log, 1]]],
   [B.white, 2, [[B.snow, 1], [B.sand, 1]]],
   [B.board, 4, [[B.crate, 2]]],
-  ...seedRecipes
+  ...seedRecipes,
+  ...expansionRecipes(B)
 ]
 export const handRecipes = [...recipes.slice(0, 3), ...seedRecipes]
 export const cropVisual = b => blockData[b]?.[6] === 'crop'

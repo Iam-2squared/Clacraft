@@ -1,6 +1,8 @@
+import { patterns as equipmentPatterns } from './expansion.js'
 import { B } from './rules.js'
 
 const patterns = new Map([
+  ...equipmentPatterns,
   [B.workbench, [[B.board,B.board],[B.board,B.board]]],
   [B.pick, [[B.stone,B.stone,B.stone],[0,B.board,0],[0,B.board,0]]],
   [B.chest, [[B.board,B.board,B.board],[B.board,0,B.board],[B.board,B.board,B.board]]],

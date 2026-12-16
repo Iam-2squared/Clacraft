@@ -1,5 +1,6 @@
 // IDs are serialized to shared worlds and saved bags. Append, never reorder.
 // id, key, display name, inventory category, atlas color, procedural surface
+import { additions } from './expansion.js'
 const entries = [
   [42, 'stoneBrick', '石レンガ', '石材', '#8f96a6', 'brick'],
   [43, 'slate', '粘板岩', '石材', '#555d76', 'slate'],
@@ -57,5 +58,5 @@ const entries = [
   [95, 'radishShoot', 'ラディッシュ（育成中）', '農業・食料', '#6dac5a', 'crop', 'crop'],
   [96, 'radishCrop', '熟したラディッシュ', '農業・食料', '#e95c77', 'crop', 'crop']
 ]
-export const blocks = Object.freeze(entries.map(Object.freeze))
+export const blocks = Object.freeze([...entries,...additions].map(Object.freeze))
 export const blockData = Object.freeze(Object.fromEntries(blocks.map(row => [row[0], row])))

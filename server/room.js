@@ -1,5 +1,6 @@
 import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
+import { mineralBonus } from '../src/expansion.js'
 import { oneReserved } from '../src/one-block.js'
 import { getOrCreatePlot, mineOneBlock, ownedPlot, publicOnePlots } from './one-block.js'
 import { initFarms, farmSnapshot, farmAction, occupiedFarmCell, isFarmWorld } from './farming.js'
@@ -142,7 +143,7 @@ export function receive(ws, data, peers, sql, options = {}) {
         if (!next) send(ws,{t:'one-core',i,b:plot.b,mined:plot.mined})
         else {
           p.edit = time
-          send(ws,{t:'one-core',i,b:next.b,mined:next.mined,reward:next.reward})
+          send(ws,{t:'one-core',i,b:next.b,mined:next.mined,reward:next.reward,...(mineralBonus(next.mined)?{bonus:mineralBonus(next.mined)}:{})})
           for (const peer of peers) if (peer !== ws) {
             const own = peer.deserializeAttachment()?.account === account
             send(peer,{t:'one-core',i,b:next.b,...(own ? {mined:next.mined} : {})})
