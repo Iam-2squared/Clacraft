@@ -1,3 +1,4 @@
+import { lobbyProtocol } from './lobby.js'
 import { validRoom } from './rules.js'
 export function makeCode(creative) {
   const alpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -16,7 +17,7 @@ export class Room {
     this.dispatch = dispatch
     const url = new URL('/api/room', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.search = new URLSearchParams({ room: code, skin, display: 'kgs', rev: '2' })
+    url.search = new URLSearchParams({ room: code, skin, display: 'kgs', rev: String(lobbyProtocol) })
     this.url = url
     this.attempts = 0
     this.timeShift = 0

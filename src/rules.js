@@ -217,8 +217,10 @@ export function canCraft(bag, recipe) {
 
 export const SHARED_WORLD = 'SCLAWLD2'
 export const FLAT_WORLD = 'CFLAT222'
+export const ONE_WORLD = 'SONE2222'
 const worlds = Object.freeze({
   [SHARED_WORLD]: Object.freeze({code:SHARED_WORLD,title:'サバイバル',flat:false,creative:false,seed:seedOf(SHARED_WORLD),storage:'shared-world:v1'}),
+  [ONE_WORLD]: Object.freeze({code:ONE_WORLD,title:'ワンブロック',flat:false,one:true,creative:false,seed:seedOf(ONE_WORLD),storage:'oneblock:v1'}),
   [FLAT_WORLD]: Object.freeze({code:FLAT_WORLD,title:'クリエイティブ・フラット',flat:true,creative:true,seed:seedOf(FLAT_WORLD),storage:'creative-flat:v1'})
 })
 export const worldSpec = code => Object.hasOwn(worlds,code) ? worlds[code] : null

@@ -1,5 +1,6 @@
 import { R, H, key, solid, wet, inside, flower } from './rules.js'
 import { clamp } from './world.js'
+import { oneSpawn, ONE_VOID } from './one-block.js'
 const RAD = 0.29,
   HEIGHT = 1.79
 export function overlaps(p, x, y, z) {
@@ -33,11 +34,13 @@ export function createPlayer(world, last) {
     flight: false,
     health: 10,
     air: 10,
-    hurt: 0
+    hurt: 0,
+    ...(world.one && Number.isInteger(world.oneCore) ? oneSpawn(world.oneCore) : {})
   }
   if (
     last &&
     [last.x, last.y, last.z, last.yaw, last.pitch].every(Number.isFinite) &&
+    (!world.one || last.y > ONE_VOID) &&
     !blocked(world, last.x, last.y, last.z)
   ) {
     for (const k of ['x', 'y', 'z', 'yaw', 'pitch', 'flight', 'health']) p[k] = last[k] ?? p[k]
@@ -65,7 +68,7 @@ export function step(w, p, input, dt, creative, auto) {
       p.hurt = 1
       p.health -= 1
     }
-    if (y < 1) p.health = 0
+    if (y < (w.one ? ONE_VOID : 1)) p.health = 0
   }
   const speed = p.flight ? (input.run ? 16 : 10) : water ? 3.7 : input.sneak ? 1.8 : input.run ? 7.6 : 5.1
   const mult = (dt * speed) / Math.max(1, Math.hypot(input.f, input.s))

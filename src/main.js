@@ -18,7 +18,7 @@ import {
   recipes,
   tool,
   solid,
-  SHARED_WORLD,
+  ONE_WORLD,
   FLAT_WORLD,
   worldSpec,
   wet,
@@ -30,6 +30,7 @@ import { bindTouchUi } from './touch-ui.js'
 import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
+import { oneReserved, oneStage, ONE_VOID } from './one-block.js'
 
 const $ = (s) => document.getElementById(s),
   canvas = $('viewport'),
@@ -126,6 +127,7 @@ function release() {
   })
   $('stick').firstElementChild.style.transform = ''
   $('progress').hidden = true
+  $('down').classList.remove('on')
   drag = null
   stickId = null
   if (document.pointerLockElement) document.exitPointerLock?.()
@@ -210,6 +212,7 @@ function home() {
   view?.clear()
   if (view && !view.menu) view.setWorld(homeWorld, true)
   lastRender = 0
+  queuePresence(0)
 }
 function resume() {
   hide()
@@ -307,13 +310,14 @@ function help(back) {
         ['右側をスワイプ', '視点を動かす'],
         ['つるはしを押す', '掘る・採取／動物に攻撃'],
         ['＋', '置く・木の実を食べる'],
-        ['▲ / ▼', 'ジャンプ・上昇 / 下降'],
+        ['▲ / ▼', game?.one ? 'ジャンプ / しゃがむ（タップ切り替え）' : 'ジャンプ・上昇 / 下降'],
         ['飛', '飛行の切り替え'],
         ['バッグ', '持ち物・クラフト']
       ]
     : [
         ['W A S D ・ マウス', '移動・視点'],
         ['Space ・ Shift', 'ジャンプ・ダッシュ'],
+        ['C / Ctrl', 'しゃがむ（縁から落ちにくい）'],
         ['左クリック / 右クリック', '掘る・攻撃 / 置く・使う・作業台を開く'],
         ['1～9 ・ ホイール', 'アイテム切り替え'],
         ['E ・ T', '持ち物・チャット'],
@@ -326,7 +330,8 @@ function help(back) {
     '<div class="helpGrid">' +
       rows.map(([k, v]) => '<b>' + k + '</b><span>' + v + '</span>').join('') +
       '</div>' +
-      '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>' +
+      (game?.one ? '<p><strong>ワンブロック</strong>　自分の目の前のブロックを掘ると、次の資材に変わります。採掘回数に応じて新しい資材が出ます。木の板や石で足場を広げて、近くの人の足場と橋でつなげます。落ちても持ち物はなくなりません。</p>'
+        : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
@@ -367,6 +372,8 @@ function connect(world) {
         id: saveId,
         seed: world.seed,
         flat: world.flat,
+        one: world.one ? m.one : null,
+        onePlots: world.one ? m.onePlots : null,
         name: world.title,
         creative: world.creative,
         changes: m.changes
@@ -390,7 +397,7 @@ function connect(world) {
       if (location.search) history.replaceState(null, '', location.pathname)
       if (!reconnect) {
         hide()
-        tip(mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット')
+        tip(game.one ? '目の前のブロックを掘ろう。出てきた資材で足場を広げよう。' : mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット', game.one ? 6800 : 4400)
       } else {
         if (screen === 'inventory') inventory()
         toast('再接続しました')
@@ -415,7 +422,26 @@ function connect(world) {
     } else if (m.t === 'move') view.move(m.id, m.pos)
     else if (m.t === 'animal') view.animal(m.animal, m.hurt === true)
     else if (m.t === 'chat') chatLine(m.name + '　' + m.text)
-    else if (m.t === 'edit' || m.t === 'deny') {
+    else if (m.t === 'one-plot' && game?.one) {
+      apply(m.pad, B.base, false)
+      apply(m.i, m.b, false)
+    } else if (m.t === 'one-core' && game?.one) {
+      if (m.i === game.one.i) {
+        pending.delete(m.i)
+        if (Number.isInteger(m.mined)) game.one.mined = m.mined
+        if (placeable(m.reward)) {
+          give(m.reward, 1)
+          renderBelt()
+          sound('mine')
+          toast('+1　' + names[m.reward], 850)
+          save(true)
+        }
+      }
+      apply(m.i, m.b, false)
+    } else if (m.t === 'one-deny' && game?.one) {
+      pending.delete(m.i)
+      toast('この場所はみんなの足場を守るため編集できません。')
+    } else if (m.t === 'edit' || m.t === 'deny') {
       const own = m.id === room.id && m.t === 'edit'
       if (own || m.t === 'deny') pending.delete(m.i)
       apply(m.i, m.b, own)
@@ -443,10 +469,14 @@ function startGame(g) {
   hit = null
   controls.next = 0
   controls.single = null
-  const w = new World(g.seed, g.flat)
+  const w = new World(g.seed, g.flat, !!g.one)
   for (const [i, b] of g.changes || []) w.edit(i, b)
+  if (g.one) {
+    w.oneCore = g.one.i
+    for (const plot of g.onePlots || []) w.addOnePlot(plot)
+  }
   const p = createPlayer(w, g.player)
-  if (room && !g.player && g.peers) {
+  if (room && !g.one && !g.player && g.peers) {
     const [dx, dz] = [
       [0, 0],
       [1.7, 1.45],
@@ -475,6 +505,7 @@ function startGame(g) {
     room: !!room,
     slot: g.slot || 0,
     creative: g.creative,
+    one: g.one,
     seed: g.seed,
     phase: g.phase ?? 0.17
   }
@@ -486,7 +517,9 @@ function startGame(g) {
   $('labels').hidden = false
   $('invite').hidden = $('chatBtn').hidden = !room
   $('fly').hidden = !game.creative
-  $('down').hidden = !p.flight
+  $('down').hidden = !p.flight && !game.one
+  $('down').setAttribute('aria-label', game.one ? 'しゃがむ' : '下降')
+  $('down').setAttribute('aria-pressed', 'false')
   $('fly').classList.toggle('on', p.flight)
   $('up').textContent = '▲'
   renderBelt()
@@ -812,8 +845,16 @@ function edit(i, b) {
   if (pending.has(i) || game.world.blocks[i] === b) return
   if (room) {
     if (!room.online) return
+    const isOwnCore = game.one && i === game.one.i
+    if (game.one && oneReserved(i) && (!isOwnCore || b !== B.air)) {
+      if (now() - (game.lastOneNotice ?? -10) > 1.4) {
+        game.lastOneNotice = now()
+        toast(b === B.air ? '自分のワンブロックだけ掘れます。' : '足場の予約マスには置けません。')
+      }
+      return
+    }
     room.tick(game.p, now(), true)
-    if (room.send({ t: 'edit', i, b, old: game.world.blocks[i] })) pending.set(i, b)
+    if (room.send({ t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) pending.set(i, b)
   } else apply(i, b, true)
 }
 function swing() {
@@ -942,6 +983,7 @@ function toggleChat(open) {
 }
 function hud() {
   const { p, creative } = game
+  const stage = game.one ? oneStage(game.one.mined) : null
   const hour = (Math.floor(game.phase * 1440) + 360) % 1440
   const clock = [Math.floor(hour / 60), hour % 60].map((n) => ('0' + n).slice(-2)).join(':')
   const info =
@@ -954,7 +996,10 @@ function hud() {
         : labelMode(creative)) +
     '　' +
     clock +
-    '<small>' + esc(kgsMember?.name || '') + '</small><small>XYZ　' +
+    '<small>' + esc(kgsMember?.name || '') + '</small>' +
+    (stage ? '<small id="oneProgress">' + stage.title + '・採掘 ' + game.one.mined + '回' +
+      (stage.next === null ? '' : ' / ' + stage.next) + '</small>' : '') +
+    '<small>XYZ　' +
     Math.floor(p.x) +
     '　' +
     Math.floor(p.y) +
@@ -1005,8 +1050,9 @@ function tick(t, dt) {
       $('damage').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 520 })
     }
     if (p.health <= 0) {
+      const fell = game.one && p.y < ONE_VOID
       respawn(true)
-      toast('スタート地点に戻りました。持ち物はそのままです。', 3500)
+      toast(fell ? '自分の足場に戻りました。持ち物はそのままです。' : 'スタート地点に戻りました。持ち物はそのままです。', 3500)
       return
     }
     if (input.f || input.s || input.jump || input.sneak || p.vy || oldHP !== p.health) changed = true
@@ -1223,12 +1269,18 @@ function bind() {
     const el = $(id)
     el.onpointerdown = (e) => {
       e.preventDefault()
+      if (kind === 'sneak' && game?.one) {
+        controls.sneak = !controls.sneak
+        el.classList.toggle('on', controls.sneak)
+        el.setAttribute('aria-pressed', String(controls.sneak))
+        return
+      }
       el.setPointerCapture(e.pointerId)
       if (kind === 'mine' || kind === 'place') actionStart(kind)
       else controls[kind] = true
     }
     el.onlostpointercapture = () => {
-      controls[kind] = false
+      if (kind !== 'sneak' || !game?.one) controls[kind] = false
     }
   }
   $('station').onclick = () => {
@@ -1282,6 +1334,38 @@ async function kgsRequest(action, body = {}) {
   if (!res.ok) throw Object.assign(new Error(data.error || '認証できませんでした'), {status:res.status})
   return data
 }
+const presenceRows = [[ONE_WORLD,'presenceOne'],[FLAT_WORLD,'presenceCreative']]
+let presenceTimer, presenceBusy = false
+const canPollPresence = () => !!kgsMember && !room && !game && !joining && !document.hidden && !$('home').hidden
+function paintPresence(worlds, waiting = false) {
+  for (const [code,id] of presenceRows) {
+    const names = worlds?.find(item => item.code === code)?.names
+    const label = waiting ? '確認中…' : !Array.isArray(names) ? '取得できません' : names.length ? names.length + '人：' + names.join(' ・ ') : 'プレイ中の人はいません'
+    if ($(id).textContent !== label) $(id).textContent = label
+  }
+}
+function queuePresence(delay = 24000 + Math.random()*6000) {
+  clearTimeout(presenceTimer)
+  if (canPollPresence() && !presenceBusy) presenceTimer = setTimeout(refreshPresence,delay)
+}
+async function refreshPresence() {
+  if (!canPollPresence() || presenceBusy) return
+  presenceBusy = true
+  const member = kgsMember, abort = new AbortController()
+  const timeout = setTimeout(()=>abort.abort(),8000)
+  try {
+    const response = await fetch('/api/presence',{method:'POST',credentials:'same-origin',cache:'no-store',signal:abort.signal})
+    if (!response.ok) throw new Error('Presence unavailable')
+    const {worlds} = await response.json()
+    if (member === kgsMember && canPollPresence()) paintPresence(Array.isArray(worlds) ? worlds : null)
+  } catch {
+    if (member === kgsMember && canPollPresence()) paintPresence(null)
+  } finally {
+    clearTimeout(timeout)
+    presenceBusy = false
+    queuePresence(member === kgsMember ? undefined : 0)
+  }
+}
 function setSession(member) {
   kgsMember = member
   $('kgsForm').hidden = !!member
@@ -1290,9 +1374,11 @@ function setSession(member) {
   $('memberName').textContent = member?.name || ''
   $('worldChoices').hidden = !member
   $('displayNotice').textContent = !member ? '' : member.hasDisplayName
-    ? 'ワールドに入ると、KGSの表示名が一緒に遊ぶプレイヤーに表示されます。'
+    ? '参加すると、KGSの表示名がワールド内とログイン後の一覧に表示されます。'
     : 'KGSで表示名を設定していないため、ワールドでは仮名が表示されます。'
   if (member?.name) opts.name = member.name
+  paintPresence(null,true)
+  queuePresence(0)
 }
 function enterWorld(code) {
   if (!kgsMember?.name || room || joining) return
@@ -1326,7 +1412,8 @@ function boot() {
   decorate()
   updateSound()
   bind()
-  $('enterSurvival').onclick = () => enterWorld(SHARED_WORLD)
+  $('enterOneBlock').onclick = () => enterWorld(ONE_WORLD)
+  document.addEventListener('visibilitychange',()=>queuePresence(0))
   $('enterCreative').onclick = () => enterWorld(FLAT_WORLD)
   $('signOut').onclick = signOut
   $('kgsForm').onsubmit = async e => {

@@ -1,5 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
-import { SHARED_WORLD, worldSpec } from '../src/rules.js'
+import { MAX_PLAYERS, worldSpec } from '../src/rules.js'
+import { lobbyProtocol, lobbyWorlds } from '../src/lobby.js'
+import { roomNames } from './presence.js'
 import { kgsDisplayName } from './kgs-name.js'
 import { initialize, join, leave, receive } from './room.js'
 
@@ -15,32 +17,35 @@ export class Valley extends DurableObject {
     if (!/^[a-f0-9]{32}$/.test(account || '')) return new Response('Sign-in required', {status:401})
     const expiresAt = Number(request.headers.get('X-Clacraft-Expires'))
     const spec = worldSpec(u.searchParams.get('room'))
-    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || !spec)
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || !spec || !lobbyWorlds.includes(spec.code))
       return new Response('Sign-in required', { status: 401 })
+    if (u.pathname === '/internal/presence' && request.method === 'GET') {
+      return Response.json({names:roomNames(this.ctx.getWebSockets(),spec.code)}, {headers:{'Cache-Control':'no-store'}})
+    }
     const name = kgsDisplayName(decodeURIComponent(request.headers.get('X-Clacraft-Name') || ''))
     if (!name) return new Response('Invalid display name',{status:400})
     const peers = this.ctx.getWebSockets()
     const compatible = peers.filter(peer => {
       const player = peer.deserializeAttachment()
-      if (player?.kgsName && player.protocol === 2) return true
+      if (player?.kgsName && player.protocol === lobbyProtocol) return true
       if (peer.readyState === 1) peer.close(4005, 'refresh to join')
       return false
     })
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    join(server, compatible, this.sql, u, expiresAt, true, {animals:true,...spec,kgsName:name,protocol:2})
+    join(server, compatible, this.sql, u, expiresAt, true, {animals:!spec.one,...spec,kgsName:name,protocol:lobbyProtocol,account})
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, message) {
     const player = ws.deserializeAttachment()
-    if (!player?.kgsName || player.protocol !== 2) { ws.close(4005, 'refresh to join'); return }
+    if (!player?.kgsName || player.protocol !== lobbyProtocol) { ws.close(4005, 'refresh to join'); return }
     if ((player.expiresAt ?? 0) <= Date.now()) {
       ws.close(4004, 'sign-in expired')
       return
     }
     const spec = worldSpec(player.code)
-    if (!spec) { ws.close(4005, 'rejoin world'); return }
-    receive(ws, message, this.ctx.getWebSockets(), this.sql, {animals:true,...spec})
+    if (!spec || !lobbyWorlds.includes(spec.code)) { ws.close(4005, 'rejoin world'); return }
+    receive(ws, message, this.ctx.getWebSockets(), this.sql, {animals:!spec.one,...spec,account:player.account})
   }
   webSocketClose(ws, code, reason) {
     leave(ws, this.ctx.getWebSockets())
@@ -90,7 +95,7 @@ function kgsMember(data) {
   const fallback = /^KGSプレイヤー [0-9a-f]{6}$/.test(data.member.name) ? data.member.name : 'KGSプレイヤー'
   return { name:name || fallback, hasDisplayName:!!name, saveKey:data.member.id.slice(0,32), expiresAt }
 }
-function world(env, code = SHARED_WORLD) { return env.VALLEYS.getByName(worldSpec(code).storage) }
+function world(env, code) { return env.VALLEYS.getByName(worldSpec(code).storage) }
 async function identity(request, env, action) {
   const u = new URL(request.url)
   const headers = {'Cache-Control':'no-store'}
@@ -124,15 +129,37 @@ async function identity(request, env, action) {
   } catch {return reply({error:'認証サービスに接続できません'},503)}
 }
 
+async function presence(env, member) {
+  const worlds = await Promise.all(lobbyWorlds.map(async code => {
+    try {
+      const path = new URL('https://clacraft.internal/internal/presence')
+      path.searchParams.set('room',code)
+      const reply = await world(env,code).fetch(new Request(path,{headers:{
+        'X-Clacraft-Account':member.saveKey,
+        'X-Clacraft-Expires':String(member.expiresAt)
+      }}))
+      if (!reply.ok) return {code,names:null}
+      const {names} = await reply.json()
+      if (!Array.isArray(names)) return {code,names:null}
+      return {code,names:names.slice(0,MAX_PLAYERS).map(kgsDisplayName).filter(Boolean)}
+    } catch {
+      return {code,names:null}
+    }
+  }))
+  return Response.json({worlds},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}})
+}
+
 export default {
   async fetch(request, env) {
     const u = new URL(request.url)
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.7', rooms: !!env.VALLEYS })
-    if (u.pathname !== '/api/room') return new Response('Not found', { status: 404 })
-    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+      return Response.json({ game: 'Clacraft', version: '1.0.8', rooms: !!env.VALLEYS })
+    const wantPresence = u.pathname === '/api/presence'
+    if (u.pathname !== '/api/room' && !wantPresence) return new Response('Not found', { status: 404 })
+    if (wantPresence && request.method !== 'POST') return new Response('POST required',{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})
+    if (!wantPresence && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('WebSocket required', { status: 426 })
     if (request.headers.get('Origin') !== u.origin) return new Response('Invalid origin', { status: 403 })
     const token = sessionCookie(request)
@@ -146,9 +173,10 @@ export default {
     } catch {
       return new Response('KGS unavailable',{status:503})
     }
+    if (wantPresence) return presence(env,member)
     const selected = worldSpec(u.searchParams.get('room'))
-    if (!selected) return new Response('Unknown world',{status:404})
-    if (u.searchParams.get('display') !== 'kgs' || u.searchParams.get('rev') !== '2') return new Response('Refresh to join',{status:409})
+    if (!selected || !lobbyWorlds.includes(selected.code)) return new Response('Unknown world',{status:404})
+    if (u.searchParams.get('display') !== 'kgs' || u.searchParams.get('rev') !== String(lobbyProtocol)) return new Response('Refresh to join',{status:409})
     const shared = new URL(u)
     shared.search = new URLSearchParams({room:selected.code,skin:String(Number(u.searchParams.get('skin'))&7)})
     const hop = new Request(shared,{headers:{Upgrade:'websocket','X-Clacraft-Expires':String(member.expiresAt),'X-Clacraft-Account':member.saveKey,'X-Clacraft-Name':encodeURIComponent(member.name)}})

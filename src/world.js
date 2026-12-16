@@ -1,4 +1,4 @@
-import { R, W, H, SEA, key, inside, solid, flower, wet } from './rules.js'
+import { B, R, W, H, SEA, key, inside, solid, flower, wet } from './rules.js'
 export const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v))
 const smooth = (x) => x * x * (3 - 2 * x)
 const ease = (x, min, max) => smooth(clamp((x - min) / (max - min)))
@@ -21,14 +21,15 @@ function noise(x, z, s) {
   )
 }
 export class World {
-  constructor(seed, flat = false) {
+  constructor(seed, flat = false, one = false) {
     this.seed = seed
+    this.one = one
     this.blocks = new Uint8Array(W * W * H)
     this.heights = new Uint8Array(W * W)
     this.surfaces = new Uint8Array(W * W)
     this.changes = new Map()
     if (flat) this.generateFlat()
-    else this.generate()
+    else if (!one) this.generate()
   }
   get(x, y, z) {
     return inside(x, y, z) ? this.blocks[key(x, y, z)] : 0
@@ -54,6 +55,10 @@ export class World {
     this.blocks[i] = b
     this.changes.set(i, b)
     this.scan((i % W) - R, (Math.floor(i / W) % W) - R)
+  }
+  addOnePlot({i,pad,b}) {
+    this.edit(pad, B.base)
+    this.edit(i, b)
   }
   generateFlat() {
     this.blocks.fill(20, 0, W * W)

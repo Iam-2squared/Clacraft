@@ -1357,3 +1357,12 @@ input, select, textarea { font-size: max(16px, 1em); }
   -webkit-user-select: text;
   user-select: text;
 }
+
+#lobbyPresence { margin-top: 10px; padding-top: 12px; border-top: 1px solid #b7d2ce42; }
+#lobbyPresence h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: .95rem; }
+#lobbyPresence h2 span { width: 8px; height: 8px; border-radius: 50%; background: #a6e773; box-shadow: 0 0 7px #a6e77370; }
+.lobby-presence-row { display: grid; grid-template-columns: minmax(0, 112px) minmax(0, 1fr); gap: 7px; align-items: baseline; padding: 4px 0; font-size: .8rem; }
+.lobby-presence-row h3, .lobby-presence-row p { font-size: inherit; margin: 0; }
+.lobby-presence-row p { color: #c7d9d3; overflow-wrap: anywhere; }
+/* Keep the roster accessible when the title is short or many people are online. */
+#home { align-items: safe center; touch-action: pan-y; }

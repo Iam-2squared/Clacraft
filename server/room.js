@@ -1,5 +1,7 @@
-import { R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
+import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
 
+import { oneReserved } from '../src/one-block.js'
+import { getOrCreatePlot, mineOneBlock, ownedPlot, publicOnePlots } from './one-block.js'
 import { initAnimals, animalSnapshot, hitAnimal, refreshAnimalRoutes } from './animals.js'
 
 // The adapter supplies an iterable of open peers plus synchronous SQLite operations.
@@ -29,11 +31,17 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     ws.close(4001, 'full')
     return
   }
+  const one = options.one ? getOrCreatePlot(sql, options.account) : null
+  if (options.one && !one) {
+    ws.close(4001, 'no free sites')
+    return
+  }
   const p = {
     id: crypto.randomUUID().slice(0, 12),
     name: options.kgsName || clean(url.searchParams.get('name'), 14) || '旅人',
     kgsName: !!options.kgsName,
     protocol: options.protocol,
+    account: options.account,
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
     expiresAt,
@@ -57,8 +65,10 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .filter(Boolean)
       .map(view),
     changes: snapshot(sql),
-    ...(options.animals ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
+    ...(one ? {one:{i:one.i,mined:one.mined},onePlots:publicOnePlots(sql)} : {}),
+    ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
   })
+  if (one?.fresh) broadcast(others, {t:'one-plot',i:one.i,pad:one.pad,b:one.b})
   broadcast(others, { t: 'join', ...view(p) })
 }
 export function leave(ws, peers) {
@@ -103,6 +113,31 @@ export function receive(ws, data, peers, sql, options = {}) {
     }
   } else if (m?.t === 'edit') {
     const { i, b, old } = m
+    if (options.one && Number.isInteger(i) && i >= W * W && i < W * W * H && oneReserved(i)) {
+      const account = p.account || options.account
+      const plot = ownedPlot(sql, account)
+      if (plot?.i === i) {
+        const [x,y,z] = coords(i)
+        const near = p.pos && Math.hypot(x+0.5-p.pos[0],y-p.pos[1],z+0.5-p.pos[2]) < 6.4
+        const next = b === 0 && near && old === plot.b && time - p.edit >= 100
+          ? mineOneBlock(sql, account, m.mined) : null
+        if (!next) send(ws,{t:'one-core',i,b:plot.b,mined:plot.mined})
+        else {
+          p.edit = time
+          send(ws,{t:'one-core',i,b:next.b,mined:next.mined,reward:next.reward})
+          for (const peer of peers) if (peer !== ws) {
+            const own = peer.deserializeAttachment()?.account === account
+            send(peer,{t:'one-core',i,b:next.b,...(own ? {mined:next.mined} : {})})
+          }
+        }
+      } else {
+        // No member can overwrite another core or obstruct a present/future spawn.
+        // A denied edit leaves the peer's current authoritative terrain unchanged.
+        send(ws,{t:'one-deny',i})
+      }
+      ws.serializeAttachment(p)
+      return
+    }
     const valid =
       Number.isInteger(i) &&
       i >= W * W &&
@@ -117,18 +152,19 @@ export function receive(ws, data, peers, sql, options = {}) {
     const [x, y, z] = coords(i)
     const prev = Array.from(sql('SELECT b FROM changes WHERE i=?', i))[0]
     const near = p.pos && Math.hypot(x + 0.5 - p.pos[0], y - 0.95 - p.pos[1], z + 0.5 - p.pos[2]) < 9.5
-    if (!near || time - p.edit < 65 || (prev && prev.b !== old)) {
-      send(ws, { t: 'deny', i, b: prev?.b ?? old })
+    const actual = prev?.b ?? (options.one ? B.air : old)
+    if (!near || time - p.edit < 65 || actual !== old) {
+      send(ws, { t: 'deny', i, b: actual })
     } else if (!prev && Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n >= 60000) {
       send(ws, { t: 'deny', i, b: old, full: true })
     } else {
       sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b', i, b)
       p.edit = time
       broadcast(peers, { t: 'edit', id: p.id, i, b })
-      if(options.animals) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))
+      if(options.animals && !options.one) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))
         broadcast(peers,{t:'animal',animal})
     }
-  } else if (m?.t === 'attack' && options.animals) {
+  } else if (m?.t === 'attack' && options.animals && !options.one) {
     const animal = hitAnimal(sql, p, m.id, !!options.flat, time)
     if (animal) broadcast(peers, { t:'animal', animal, hurt:true })
   } else if (m?.t === 'chat' && time - p.chat > 750) {

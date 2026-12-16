@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#24464c" />
     <title>Clacraft | クラクラフト</title>
     <link rel="icon" href="/cube.svg" />
-    <link rel="stylesheet" href="/style.css?v=1.0.7" />
+    <link rel="stylesheet" href="/style.css?v=1.0.8" />
   </head>
   <body>
     <canvas id="viewport" aria-label="Clacraft のワールド"></canvas>
@@ -28,17 +28,22 @@
           <p id="memberName" aria-live="polite"></p>
           <p id="displayNotice" class="fine"></p>
           <div class="worldChoices" id="worldChoices" hidden>
-            <button class="primary" id="enterSurvival"><span>サバイバル<small>今までのワールド</small></span></button>
+            <button class="primary" id="enterOneBlock"><span>One Block<small>1ブロックから自分の島を広げる</small></span></button>
             <button class="blue" id="enterCreative"><span>クリエイティブ<small>平らな地形・ブロック使い放題</small></span></button>
           </div>
           <button id="signOut">ログアウト</button>
+          <section id="lobbyPresence" aria-labelledby="lobbyPresenceTitle">
+            <h2 id="lobbyPresenceTitle"><span aria-hidden="true"></span>いまプレイ中</h2>
+            <div class="lobby-presence-row"><h3>One Block</h3><p id="presenceOne">確認中…</p></div>
+            <div class="lobby-presence-row"><h3>クリエイティブ</h3><p id="presenceCreative">確認中…</p></div>
+          </section>
         </div>
         <p id="kgsError" role="status"></p>
         <div class="toptools" hidden>
           <button id="sound" aria-label="サウンド" class="square" data-icon="sound"></button><button id="full" aria-label="全画面" class="square" data-icon="full"></button>
         </div>
       </div>
-      <small class="version">v1.0.7</small>
+      <small class="version">v1.0.8</small>
     </div>
     <div id="hud" hidden>
       <div id="stats" class="glass"></div>
@@ -79,6 +84,6 @@
     </form>
     <div id="notice" role="status"></div>
     <div id="loading" hidden><img src="/cube.svg" alt="" /><span>ワールドを準備中</span><i></i></div>
-    <script type="module" src="/game.js?v=1.0.7"></script>
+    <script type="module" src="/game.js?v=1.0.8"></script>
   </body>
 </html>
