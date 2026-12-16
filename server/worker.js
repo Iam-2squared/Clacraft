@@ -27,9 +27,45 @@ export class Valley extends DurableObject {
   }
 }
 
+
+async function identity(request, env, action) {
+  const u = new URL(request.url)
+  const headers = {'Cache-Control':'no-store'}
+  const reply = (body,status=200,extra={}) => Response.json(body,{status,headers:{...headers,...extra}})
+  if(request.method !== 'POST' || request.headers.get('Origin') !== u.origin) return reply({error:'Forbidden'},403)
+  if(!env.KGS_CLACRAFT_INTEGRATION_SECRET || !env.KGS_ORIGIN) return reply({error:'認証連携の設定待ち'},503)
+  const origin = new URL(env.KGS_ORIGIN)
+  if(origin.protocol !== 'https:') return reply({error:'認証設定エラー'},503)
+  const token = request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-clacraft=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
+  let body
+  if(action==='login'){
+    if(!request.headers.get('Content-Type')?.startsWith('application/json')) return reply({error:'Invalid input'},400)
+    const raw=await request.text()
+    if(raw.length>4096) return reply({error:'Invalid input'},400)
+    try {body=JSON.parse(raw)} catch {return reply({error:'Invalid input'},400)}
+    if(!body || !/^20\d{4}$/.test(body.cohortCode) || !/^\d{1,2}$/.test(body.attendanceNumber) || !/^\d{4}$/.test(body.accountPin) || !/^[A-Za-z0-9_-]{43}$/.test(body.attemptId)) return reply({error:'入力を確認してください'},400)
+    body={cohortCode:body.cohortCode,attendanceNumber:Number(body.attendanceNumber),accountPin:body.accountPin,attemptId:body.attemptId}
+  } else {
+    if(!token) return reply({error:'ログインしてください'},401)
+    body={token}
+  }
+  try {
+    const upstream=await fetch(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body)})
+    if(!upstream.ok) return reply({error:upstream.status===429?'試行回数の上限です':'認証できませんでした'},upstream.status===429?429:upstream.status===401?401:503)
+    const data=await upstream.json()
+    const cookie='; Path=/; Secure; HttpOnly; SameSite=Strict'
+    if(action==='logout') return reply({ok:true},200,{'Set-Cookie':'__Host-clacraft='+cookie+'; Max-Age=0'})
+    if(!data.member || typeof data.member.id!=='string' || typeof data.member.name!=='string') return reply({error:'認証応答エラー'},502)
+    if(action==='login' && !/^[A-Za-z0-9_-]{43}$/.test(data.token)) return reply({error:'認証応答エラー'},502)
+    return reply({member:data.member},200,action==='login'?{'Set-Cookie':'__Host-clacraft='+data.token+cookie+'; Max-Age=604800'}:{})
+  } catch {return reply({error:'認証サービスに接続できません'},503)}
+}
+
 export default {
   fetch(request, env) {
     const u = new URL(request.url)
+    const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
+    if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
       return Response.json({ game: 'Clacraft', version: '1.0.0', rooms: !!env.VALLEYS })
     if (u.pathname !== '/api/room') return new Response('Not found', { status: 404 })
