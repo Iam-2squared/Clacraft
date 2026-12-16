@@ -89,17 +89,19 @@ export function step(w, p, input, dt, creative, auto) {
   const mult = (dt * speed) / Math.max(1, Math.hypot(input.f, input.s))
   const sin = Math.sin(p.yaw),
     cos = Math.cos(p.yaw)
-  let dx = (input.s * cos - input.f * sin) * mult,
+  const dx = (input.s * cos - input.f * sin) * mult,
     dz = (-input.f * cos - input.s * sin) * mult
   const grounded = blocked(w, x, y - 0.025, z)
   p.ground = grounded
+  const crouched = input.sneak && !p.flight && !water
+  p.eyeDip = (p.eyeDip || 0) + ((crouched ? 0.17 : 0) - (p.eyeDip || 0)) * Math.min(1,dt*18)
   if (p.flight) p.vy = (Number(input.jump) - Number(input.sneak)) * 7.6
   else if (water) p.vy = input.jump ? 4.9 : Math.max(-2, p.vy - 11 * dt)
   else {
     if (grounded && input.jump) p.vy = 8.65
     p.vy = Math.max(-31, p.vy - 25.5 * dt)
   }
-  if (input.sneak && grounded && !p.flight && !water && !blocked(w, x + dx, y - 0.08, z + dz)) dx = dz = 0
+  const guardEdge = crouched && grounded && !input.jump
   for (const [axis, d] of [
     ['x', dx],
     ['z', dz]
@@ -107,7 +109,10 @@ export function step(w, p, input, dt, creative, auto) {
     if (!d) continue
     const a = p.x + (axis === 'x' ? d : 0),
       b = p.z + (axis === 'z' ? d : 0)
-    if (!blocked(w,a,p.y,b)) { p[axis]+=d; continue }
+    if (!blocked(w,a,p.y,b)) {
+      if (!guardEdge || blocked(w,a,p.y-0.025,b)) p[axis]+=d
+      continue
+    }
     if (grounded && !p.flight && !water && p.vy <= 0) {
       const top=stepSurface(w,a,p.y,b)
       if(top>p.y && !blocked(w,p.x,top+0.0001,p.z) && !blocked(w,a,top+0.0001,b)){
@@ -151,8 +156,9 @@ export function step(w, p, input, dt, creative, auto) {
   p.bob = walk ? Math.sin(p.stride * 3.6) * 0.037 : 0
 }
 // Grid traversal returns the exact face crossed, including at negative coordinates.
+export const eyeY = p => p.y + 1.56 + (p.bob || 0) - (p.eyeDip || 0)
 export function trace(world, p, liquid = false, reach = 6.7) {
-  const start = [p.x, p.y + 1.56 + p.bob, p.z]
+  const start = [p.x, eyeY(p), p.z]
   const dir = [-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)]
   const pos = start.map(Math.floor),
     sign = dir.map(Math.sign),

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, hash } from './world.js'
 import { Terrain, terrainMaterials } from './mesh.js'
 import { solid, wet } from './rules.js'
+import { eyeY } from './player.js'
 import { aliveAnimal, animalKinds, animalRay, animalReach, animalPose } from './animals.js'
 
 const cube = new T.BoxGeometry()
@@ -358,7 +359,7 @@ export class View {
       cam.position.x = portrait ? 4.0 : 0
       cam.rotation.y = (portrait ? -0.262 : 0) + 0.016 * Math.sin(time * 0.11)
     } else {
-      cam.position.set(player.x, player.y + 1.56 + player.bob, player.z)
+      cam.position.set(player.x, eyeY(player), player.z)
       cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
     }
     const { x, y, z } = cam.position

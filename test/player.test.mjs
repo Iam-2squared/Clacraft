@@ -40,3 +40,14 @@ test('the trail offers wood and an unobstructed placement on first entry', () =>
   assert.equal(w.get(...hit.place), 0)
   assert.ok(!overlaps(p, ...hit.place))
 })
+test('sneak stops before the edge but allows walking along it and ends on release',()=>{
+  const world={floor:()=>47,get:(x,y,z)=>x===0&&y===47&&z>=0&&z<4?4:0}
+  const p=createPlayer(world)
+  Object.assign(p,{x:.5,y:48.01,z:.5,yaw:0,pitch:0})
+  for(let j=0;j<100;j++)step(world,p,{...input,s:1,f:-1,sneak:true},0.01,false,true)
+  assert.ok(p.ground&&p.x<1.29&&p.x>1.2&&Math.abs(p.y-48)<.01)
+  assert.ok(p.z>1.6,'can still sidestep along the edge')
+  assert.ok(p.eyeDip>.16)
+  for(let j=0;j<50;j++)step(world,p,{...input,s:1},0.01,false,true)
+  assert.ok(p.x>1.3&&p.y<48&&p.eyeDip<.001)
+})

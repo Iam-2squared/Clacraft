@@ -102,6 +102,17 @@ const controls = {
   next: 0
 }
 const active = () => game && !screen && !joining && $('chat').hidden
+const sneakPressed = () => controls.sneak || ['ShiftLeft','ShiftRight','ControlLeft','KeyC'].some(k=>controls.keys.has(k))
+function syncDownButton(){
+  const button=$('down'), descending=!!game?.p.flight
+  button.hidden=false
+  const label=descending?'下降':'しゃがむ', glyph=descending?'▼':'屈'
+  if(button.textContent!==glyph)button.textContent=glyph
+  if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label)
+  const pressed=String(sneakPressed())
+  if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed)
+  button.classList.toggle('on',pressed==='true')
+}
 const chosen = () => game.belt[game.slot] || 0
 const mobileClass = () => touch || document.body.classList.contains('mobile')
 const infoText = (b) => (b ? names[b] : '空きスロット')
@@ -136,7 +147,7 @@ function release() {
   })
   $('stick').firstElementChild.style.transform = ''
   $('progress').hidden = true
-  $('down').classList.remove('on')
+  syncDownButton()
   drag = null
   stickId = null
   if (document.pointerLockElement) document.exitPointerLock?.()
@@ -321,18 +332,18 @@ function help(back) {
         ['右側をスワイプ', '視点を動かす'],
         ['つるはしを押す', '掘る・採取／動物に攻撃'],
         ['＋', '置く・木の実を食べる'],
-        ['▲ / ▼', game?.one ? 'ジャンプ / しゃがむ（タップ切り替え）' : 'ジャンプ・上昇 / 下降'],
+        ['▲ / 屈', 'ジャンプ / しゃがむ（タップ切り替え）。飛行中は▲で上昇、▼で下降'],
         ['飛', '飛行の切り替え'],
         ['バッグ', '持ち物・クラフト']
       ]
     : [
         ['W A S D ・ マウス', '移動・視点'],
-        ['Space ・ Shift', 'ジャンプ・ダッシュ'],
-        ['C / Ctrl', 'しゃがむ（縁から落ちにくい）'],
+        ['Space ・ X', 'ジャンプ・ダッシュ'],
+        ['Shift（長押し）', 'しゃがむ・足場からの落下を防ぐ'],
         ['左クリック / 右クリック', '掘る・攻撃 / 置く・使う・作業台を開く'],
         ['1～9 ・ ホイール', 'アイテム切り替え'],
         ['E ・ T', '持ち物・チャット'],
-        ['F ・ Space / C', '飛行・上昇 / 下降'],
+        ['F ・ Space / Shift', '飛行・上昇 / 下降'],
         ['Esc / P', 'メニュー']
       ]
   show(
@@ -575,9 +586,7 @@ function startGame(g) {
   $('labels').hidden = false
   $('invite').hidden = $('chatBtn').hidden = !room
   $('fly').hidden = !game.creative
-  $('down').hidden = !p.flight && !game.one
-  $('down').setAttribute('aria-label', game.one ? 'しゃがむ' : '下降')
-  $('down').setAttribute('aria-pressed', 'false')
+  syncDownButton()
   $('fly').classList.toggle('on', p.flight)
   $('up').textContent = '▲'
   renderBelt()
@@ -586,7 +595,7 @@ function startGame(g) {
       ? '左で移動 ・ 右をスワイプして視点操作'
       : g.creative
         ? '左クリックで掘る ・ 右クリックで置く ・ E 持ち物 ・ F 飛行'
-        : '左長押しで採取 ・ E クラフト ・ 右クリックで使用',
+        : '左長押しで採取 ・ E 持ち物 ・ Shift しゃがむ',
     6000
   )
   sound('start')
@@ -1346,7 +1355,7 @@ function harvest(i) {
 }
 function use(forcePlacement = false) {
   const station = hit?.b
-  const placingAgainst = forcePlacement || controls.sneak || controls.keys.has('ControlLeft') || controls.keys.has('KeyC')
+  const placingAgainst = forcePlacement || sneakPressed()
   if (!placingAgainst && station === B.workbench) return inventory('bag', hit.i)
   if (!placingAgainst && !game.creative && station === B.chest) return openChest(hit.i)
   if (!placingAgainst && station === B.furnace) return furnace(hit.i)
@@ -1452,9 +1461,10 @@ function fly() {
   p.flight = !p.flight
   p.vy = 0
   if (p.flight && p.ground) p.y += 0.025
-  $('down').hidden = !p.flight
+  controls.sneak = false
+  syncDownButton()
   $('fly').classList.toggle('on', p.flight)
-  toast(p.flight ? '飛行中　' + (mobileClass() ? '▲ 上昇　▼ 下降' : 'Space 上昇　Ctrl 下降') : '飛行を終了')
+  toast(p.flight ? '飛行中　' + (mobileClass() ? '▲ 上昇　▼ 下降' : 'Space 上昇　Shift 下降') : '飛行を終了')
   changed = true
 }
 function chatLine(text) {
@@ -1528,8 +1538,8 @@ function tick(t, dt) {
       f: Number(k.has('KeyW') || k.has('ArrowUp')) - Number(k.has('KeyS') || k.has('ArrowDown')) + c.f,
       s: Number(k.has('KeyD') || k.has('ArrowRight')) - Number(k.has('KeyA') || k.has('ArrowLeft')) + c.s,
       jump: c.jump || k.has('Space'),
-      sneak: c.sneak || k.has('ControlLeft') || k.has('KeyC'),
-      run: k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(c.f, c.s) > 0.93
+      sneak: sneakPressed(),
+      run: k.has('KeyX') || Math.hypot(c.f, c.s) > 0.93
     }
     const oldHP = p.health,
       oldStride = p.stride,
@@ -1654,6 +1664,7 @@ function bind() {
     )
       e.preventDefault()
     controls.keys.add(k)
+    if (['ShiftLeft','ShiftRight','KeyC','ControlLeft'].includes(k)) syncDownButton()
     if (e.repeat) return
     if (k.startsWith('Digit') && +k[5]) choose(+k[5] - 1)
     if (k === 'KeyE') inventory()
@@ -1665,6 +1676,7 @@ function bind() {
   })
   document.addEventListener('keyup', (e) => {
     controls.keys.delete(e.code)
+    if (['ShiftLeft','ShiftRight','KeyC','ControlLeft'].includes(e.code)) syncDownButton()
     if (e.code === 'KeyQ') controls.mine = false
     if (e.code === 'KeyR') controls.place = false
   })
@@ -1774,18 +1786,19 @@ function bind() {
     const el = $(id)
     el.onpointerdown = (e) => {
       e.preventDefault()
-      if (kind === 'sneak' && game?.one) {
+      if (kind === 'sneak' && game && !game.p.flight) {
         controls.sneak = !controls.sneak
-        el.classList.toggle('on', controls.sneak)
-        el.setAttribute('aria-pressed', String(controls.sneak))
+        syncDownButton()
         return
       }
       el.setPointerCapture(e.pointerId)
       if (kind === 'mine' || kind === 'place') actionStart(kind)
       else controls[kind] = true
+      if (kind==='sneak')syncDownButton()
     }
     el.onlostpointercapture = () => {
-      if (kind !== 'sneak' || !game?.one) controls[kind] = false
+      if (kind !== 'sneak' || game?.p.flight) controls[kind] = false
+      if (kind==='sneak')syncDownButton()
     }
   }
   $('station').onclick = () => {
