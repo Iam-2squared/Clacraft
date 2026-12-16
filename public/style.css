@@ -1303,3 +1303,7 @@ button.round:active {
     font-size: 11px;
   }
 }
+
+/* Keep the game viewport fixed during touch gestures. */
+html, body, #viewport, #hud, #touch, #touch button { touch-action: none; overscroll-behavior: none; }
+input, select, textarea { font-size: max(16px, 1em); }
