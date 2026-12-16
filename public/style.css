@@ -1515,28 +1515,67 @@ input, select, textarea { font-size: max(16px, 1em); }
 .stock-recipe-list img {width:20px;height:auto}
 .stock-empty {grid-column:1/-1;text-align:center;font-size:13px}
 .stock-pages {justify-content:center}
+.stock-recipe-detail {
+  --recipe-cell:clamp(27px,10vw,45px);
+  display:flex;align-items:center;justify-content:center;gap:clamp(8px,4vw,28px);
+  min-height:0;min-width:0;padding:6px;
+}
+.stock-recipes:has(.stock-recipe-detail) {grid-template-rows:auto minmax(0,1fr)}
+.recipe-diagram {display:flex;align-items:center;gap:6px;flex:none}
+.recipe-pattern {display:grid;grid-template-columns:repeat(var(--craft-size),var(--recipe-cell));gap:2px}
+.recipe-square {
+  position:relative;display:grid;place-items:center;width:var(--recipe-cell);aspect-ratio:1;
+  background:#8c929a;box-shadow:inset 2px 2px #4c535e,inset -2px -2px #eceef2;
+}
+.recipe-square img {width:76%;height:auto}
+.recipe-square b {position:absolute;right:3px;bottom:1px;font-size:11px;color:#fff;text-shadow:1px 1px #141923}
+.recipe-directions {min-width:0;font-size:clamp(11px,3.2vw,15px);overflow-wrap:anywhere}
+.recipe-directions h4,.recipe-directions p {margin:0 0 5px}
+.recipe-directions small {font-size:inherit}
+@media (max-width:440px) and (orientation:portrait) {
+  .stock-recipe-detail {flex-direction:column;text-align:center}
+}
 .stock-pages output {font-size:12px;min-width:52px;text-align:center}
 @media (max-height:460px) and (min-aspect-ratio:1/1) {
-  #dialog.inventory.slotInventory {width:min(700px,100%)}
+  #dialog.inventory.slotInventory {width:min(528px,100%)}
   #dialog.inventory.slotInventory header {min-height:30px}
   #dialog.inventory.slotInventory #back {width:34px;height:28px;left:8px}
-  #dialog.inventory.slotInventory .content {padding:1px 8px 6px}
+  #dialog.inventory.slotInventory .content {padding:0 8px 6px}
   .stock-board {
-    --square:clamp(24px,min(calc((100vw - var(--safeLeft) - var(--safeRight) - 88px)/13),calc((100dvh - var(--safeTop) - var(--safeBottom) - 96px)/4)),46px);
-    display:grid;width:max-content;grid-template-columns:auto auto;gap:4px 8px;align-items:start;
+    --board-height:calc(100dvh - var(--safeTop) - var(--safeBottom));
+    --square:clamp(18px,calc((var(--board-height) - 112px)/6),40px);
+    gap:3px;
   }
-  .inventory-top {grid-column:1;grid-row:1/3;display:block}
-  .inventory-top .inventory-portrait {display:none}
-  .stock-grid,.stock-actions {grid-column:2}
-  .stock-actions {grid-column:1/-1}
+  .atBench .stock-board {--square:clamp(17px,calc((var(--board-height) - 114px)/7),38px)}
+  .inventory-top {grid-template-columns:calc(2.65 * var(--square)) 1fr;gap:8px}
+  .inventory-portrait {height:calc(2.6 * var(--square))}
+  .atBench .inventory-portrait {height:calc(3.2 * var(--square))}
   .stock-hotbar {margin-top:1px;padding-top:3px}
-  .craft-pad {gap:3px}
-  .craft-pad-title {font-size:11px}
-  .craft-pad-flow {gap:3px}
+  .craft-pad {gap:2px}
+  .craft-pad-title {font-size:11px;line-height:13px}
+  .craft-pad-flow {gap:4px}
   .craft-pad-arrow {font-size:15px}
   .craft-pad-inputs {gap:2px}
+  .craft-pad-tools {grid-column:2;grid-row:2;align-self:start}
+  .craft-pad {grid-template-columns:max-content minmax(0,1fr);column-gap:6px}
+  .craft-pad-title {grid-column:1/-1}
+  #dialog.inventory.slotInventory #recipeBook,#dialog.inventory.slotInventory #gridCraftVariant {min-height:24px;padding:3px 6px}
   .stock-actions output {font-size:11px}
+  #dialog.inventory.slotInventory .stock-actions button {min-height:28px;padding:3px 8px}
   .stock-recipes {inset:30px 4px 4px;padding:5px}
+  .stock-recipe-list {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .stock-recipe-detail {--recipe-cell:clamp(24px,14dvh,39px)}
+}
+@media (max-height:235px) and (min-aspect-ratio:1/1) {
+  .stock-board,.atBench .stock-board {
+    --square:clamp(18px,calc((var(--board-height) - 86px)/4),29px);
+    grid-template-columns:auto auto;gap:3px 8px;align-items:start;
+  }
+  .inventory-top {grid-column:1;grid-row:1/3;grid-template-columns:calc(2 * var(--square)) auto}
+  .craft-pad {display:grid;grid-template-columns:1fr}
+  .craft-pad-tools {grid-column:auto;grid-row:auto}
+  .stock-grid {grid-column:2}
+  .stock-actions {grid-column:1/-1}
 }
 
 .chest-storage-grid,.chest-bag-grid {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px}

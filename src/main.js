@@ -34,7 +34,7 @@ import { canStoreChest, chestDistance, chestExtract, chestPut, emptyChest, maxCh
 import { crateAccepts, crateMove, crateSlots, restoreCrate } from './crate.js'
 import { inventoryShape, placedShape } from './block-shapes.js'
 import { read, write, saveGame } from './storage.js'
-import { gridRecipes,applyGridDebit,gridMarkup,inventoryPortrait } from './craft-grid.js'
+import { gridRecipes,applyGridDebit,recipeDiagram,gridMarkup,inventoryPortrait } from './craft-grid.js'
 import { QUICK_SLOTS, SLOT_COUNT, restoreSlots, stockTotals, stockBelt, stackLimit, addStock, takeStock, moveStock, quickStock, pullOverflow } from './item-slots.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
@@ -707,12 +707,25 @@ function slotInventory(station,ui){
   const gear=game.bag[33]?33:game.bag[32]?32:0
   const label=picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
   const drawer=ui.drawer
-  const pager='<nav class="stock-pages" aria-label="ページ"><button type="button" data-stock-page="-1" aria-label="前のページ">‹</button>'+
-    '<output aria-live="polite"></output><button type="button" data-stock-page="1" aria-label="次のページ">›</button></nav>'
+  const preview=drawer==='recipes'&&Number.isInteger(ui.preview)?list[ui.preview]:null
+  const diagram=preview?recipeDiagram(preview,size):null
+  const guide=diagram||(preview?recipeDiagram(preview,3):null)
+  const parts=recipe=>recipe[2].map(([b,num])=>infoText(b)+' ×'+num).join('、')
+  const picture=(b,n)=>'<span class="recipe-square" role="img" aria-label="'+esc(b?infoText(b)+' ×'+n:'空')+'">'+
+    (b?item(b,31)+(n>1?'<b>'+n+'</b>':''):'')+'</span>'
+  const previewMarkup=preview?'<div class="stock-recipe-detail"><div class="recipe-diagram">'+
+    (guide?'<div class="recipe-pattern" style="--craft-size:'+(diagram?size:3)+'" role="group" aria-label="素材の並べ方">'+
+      guide.cells.map(c=>picture(c?.b,c?.n)).join('')+'</div><span aria-hidden="true">➜</span>':'')+
+    picture(preview[0],preview[1])+'</div><div class="recipe-directions"><h4>'+esc(infoText(preview[0]))+
+    ' ×'+preview[1]+'</h4><p>'+esc(parts(preview))+'</p><small>'+
+    (!diagram?'作業台の3×3枠に、図のとおり置く':diagram.shaped?'図のとおりクラフト枠に置く':'クラフト枠に材料を入れる（順不同）')+'</small></div></div>':''
+  const pager='<div class="stock-pages" role="group" aria-label="ページ"><button type="button" data-stock-page="-1" aria-label="前のページ">‹</button>'+
+    '<output aria-live="polite"></output><button type="button" data-stock-page="1" aria-label="次のページ">›</button></div>'
   const drawerMarkup=drawer?'<aside class="stock-recipes" aria-label="'+(drawer==='queue'?'受け取り待ち':'レシピ')+'">'+
-    '<div class="stock-drawer-head"><h3>'+(drawer==='queue'?'受け取り待ち':'レシピ')+'</h3>'+
-    (drawer==='recipes'?'<input type="search" id="stockRecipeQuery" aria-label="レシピを検索" maxlength="48" autocomplete="off" placeholder="検索">':'')+
-    '<button type="button" id="stockDrawerBack">戻る</button></div><div class="stock-recipe-list"></div>'+pager+'</aside>':''
+    '<div class="stock-drawer-head"><h3>'+(drawer==='queue'?'受け取り待ち':preview?'作り方':'レシピ')+'</h3>'+
+    (drawer==='recipes'&&!preview?'<input type="search" id="stockRecipeQuery" aria-label="レシピを検索" maxlength="48" autocomplete="off" placeholder="検索">':'')+
+    '<button type="button" id="stockDrawerBack">戻る</button></div>'+
+    (preview?previewMarkup:'<div class="stock-recipe-list"></div>'+pager)+'</aside>':''
   show('inventory',atBench?'作業台':'持ち物',
     '<section class="stock-board"'+(drawer?' inert':'')+'><div class="inventory-top">'+inventoryPortrait(suits[opts.skin],gear?item(gear,34):'')+
     gridMarkup({cells:ui.cells,size,options:make,choice:ui.choice,draw:item,names})+'</div>'+
@@ -731,10 +744,15 @@ function slotInventory(station,ui){
     if(target)dlg.querySelector(target)?.focus({preventScroll:true})
   }
   const openDrawer=(name,target)=>{
-    ui.drawer=name;ui.page=0;update(false,target)
+    ui.drawer=name;ui.preview=null;ui.page=0;update(false,target)
   }
   if($('openStockQueue'))$('openStockQueue').onclick=()=>openDrawer('queue','#stockDrawerBack')
-  if($('stockDrawerBack'))$('stockDrawerBack').onclick=()=>openDrawer(null,drawer==='queue'?'#openStockQueue':'#recipeBook')
+  if($('stockDrawerBack'))$('stockDrawerBack').onclick=()=>{
+    if(preview){
+      const target='[data-stock-recipe="'+ui.preview+'"]'
+      ui.preview=null;update(false,target)
+    }else openDrawer(null,drawer==='queue'?'#openStockQueue':'#recipeBook')
+  }
   const select=(i,half=false)=>{
     ui.picked=i;ui.half=half
   }
@@ -806,7 +824,7 @@ function slotInventory(station,ui){
   $('gridCraftResult').onclick=()=>craft(match?.recipe,match?.debit)
   if($('gridCraftVariant'))$('gridCraftVariant').onclick=()=>{ui.choice++;update(false,'#gridCraftVariant')}
   $('recipeBook').onclick=()=>openDrawer('recipes','#stockDrawerBack')
-  if(drawer){
+  if(drawer&&!preview){
     const filter=$('stockRecipeQuery'), cards=dlg.querySelector('.stock-recipe-list')
     const prev=dlg.querySelector('[data-stock-page="-1"]'),next=dlg.querySelector('[data-stock-page="1"]')
     const indicator=dlg.querySelector('.stock-pages output')
@@ -822,13 +840,13 @@ function slotInventory(station,ui){
       cards.innerHTML=matches.slice(ui.page*perPage,(ui.page+1)*perPage).map(([row,i])=>{
         if(queue)return '<button type="button" data-stock-pull="'+row+'">'+item(+row,25)+
           '<span>'+esc(infoText(+row))+' ×'+i+'</span></button>'
-        const [id,n,need]=row, parts=need.map(([b,count])=>infoText(b)+' ×'+count).join('、')
-        return '<button type="button" data-stock-recipe="'+i+'" '+(usable(row)?'':'disabled')+' aria-label="'+
-          esc(infoText(id)+'を作る。材料：'+parts)+'" title="'+esc(parts)+'">'+item(id,25)+'<span>'+
-          esc(infoText(id))+(n>1?' ×'+n:'')+'<small>'+esc(parts)+'</small></span></button>'
+        const [id,n]=row, materials=parts(row)
+        return '<button type="button" data-stock-recipe="'+i+'" aria-label="'+
+          esc(infoText(id)+'の作り方')+'">'+item(id,25)+'<span>'+
+          esc(infoText(id))+(n>1?' ×'+n:'')+'<small>'+esc(materials)+'</small></span></button>'
       }).join('')||'<p class="stock-empty">対象なし</p>'
       decorate(cards)
-      for(const el of cards.querySelectorAll('[data-stock-recipe]'))el.onclick=()=>craft(list[+el.dataset.stockRecipe])
+      for(const el of cards.querySelectorAll('[data-stock-recipe]'))el.onclick=()=>{ui.preview=+el.dataset.stockRecipe;update(false,'#stockDrawerBack')}
       for(const el of cards.querySelectorAll('[data-stock-pull]'))el.onclick=()=>{
         if(pullOverflow(stock,+el.dataset.stockPull))update(true,'#stockDrawerBack')
         else toast('空き枠を作ってから受け取ってください')
@@ -846,7 +864,8 @@ function inventory(tab = 'bag', station = null, filters = {}) {
     toast('建築を保存中です')
     return
   }
-  if (tab==='bag' && (game.stock || (game.creative && Number.isInteger(station) && game.world.blocks[station]===B.workbench))) return slotInventory(station)
+  if (game.stock || (game.creative && Number.isInteger(station) && game.world.blocks[station]===B.workbench))
+    return slotInventory(station,tab==='craft'?{picked:null,half:false,cells:Array(game.world.blocks[station]===B.workbench?9:4).fill(null),choice:0,drawer:'recipes'}:null)
   const { bag, belt, slot, creative } = game
   const atBench = Number.isInteger(station) && game.world.blocks[station] === B.workbench
   const list = atBench ? recipes : handRecipes

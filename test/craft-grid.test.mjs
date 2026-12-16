@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { B, handRecipes, recipes } from '../src/rules.js'
-import { gridRecipes, applyGridDebit } from '../src/craft-grid.js'
+import { gridRecipes, applyGridDebit, recipeDiagram } from '../src/craft-grid.js'
 const slot=(b,n=1)=>({b,n})
 test('2x2 workbench needs boards in all four cells and only consumes one from each',()=>{
   const cells=[slot(B.board,8),slot(B.board),slot(B.board),slot(B.board)]
@@ -25,4 +25,15 @@ test('ordinary shapeless recipe works anywhere and never debits more than its re
   assert.deepEqual(plank.debit,[0,0,0,1])
   assert.equal(applyGridDebit(input,plank.debit)[3].n,8)
   assert.equal(gridRecipes([slot(B.stone),null,null,slot(B.log)],2,handRecipes).length,0)
+})
+test('recipe-book diagrams match every supported recipe without changing the ingredients',()=>{
+  for(const [size,list] of [[2,handRecipes],[3,recipes]]) {
+    for(const recipe of list) {
+      const before=JSON.stringify(recipe)
+      const plan=recipeDiagram(recipe,size)||recipeDiagram(recipe,3)
+      assert.ok(plan,'missing diagram for '+recipe[0])
+      assert.ok(gridRecipes(plan.cells,Math.sqrt(plan.cells.length),list).some(x=>x.recipe===recipe),'invalid diagram for '+recipe[0])
+      assert.equal(JSON.stringify(recipe),before)
+    }
+  }
 })

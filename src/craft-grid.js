@@ -8,6 +8,19 @@ const patterns = new Map([
   [B.slab, [[B.board,B.board,B.board]]],
   [B.stair, [[B.board,0,0],[B.board,B.board,0],[B.board,B.board,B.board]]]
 ])
+// The recipe book uses the same patterns as the crafting matcher.
+export function recipeDiagram(recipe,size) {
+  const [out,,needs]=recipe, shape=patterns.get(out)
+  const cells=Array(size*size).fill(null)
+  if(shape){
+    if(shape.length>size||shape[0].length>size)return null
+    shape.forEach((row,y)=>row.forEach((b,x)=>{if(b)cells[y*size+x]={b,n:1}}))
+  }else{
+    if(needs.length>cells.length)return null
+    needs.forEach(([b,n],i)=>{cells[i]={b,n}})
+  }
+  return {cells,shaped:!!shape}
+}
 function shapedDebit(cells,size,pattern) {
   const h=pattern.length,w=pattern[0].length
   for(let dy=0;dy<=size-h;dy++) for(let dx=0;dx<=size-w;dx++) for(const mirror of [false,true]) {
