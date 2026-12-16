@@ -33,6 +33,7 @@ export function saveGame(game, player) {
     slot,
     phase,
     furnace: game.furnace ?? null,
+    ...(game.stash ? {stash:game.stash} : {}),
     changes: game.room ? [] : [...world.changes]
   })
   if (!ok) return false

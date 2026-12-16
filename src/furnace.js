@@ -7,9 +7,19 @@ export const smelting = [
   { input: B.soil, output: B.terracotta, seconds: 9 },
   { input: B.copper, output: B.copperTile, seconds: 11 },
   { input: B.stone, output: B.basalt, seconds: 9 },
-  { input: B.log, output: B.charcoal, seconds: 7 }
+  { input: B.log, output: B.charcoal, seconds: 7 },
+  // The first five indices are part of persisted furnace jobs.
+  { input: B.basalt, output: B.slate, seconds: 8 },
+  { input: B.brick, output: B.clinker, seconds: 10 },
+  { input: B.white, output: B.chalkTile, seconds: 9 },
+  { input: B.terracotta, output: B.inkTile, seconds: 11 },
+  { input: B.board, output: B.darkBoard, seconds: 6 },
+  { input: B.sandBrick, output: B.carvedSand, seconds: 10 },
+  { input: B.hedge, output: B.charcoal, seconds: 7 },
+  { input: B.copperPlate, output: B.riveted, seconds: 9 },
+  { input: B.sandstone, output: B.white, seconds: 8 }
 ]
-export const fuels = [[B.board, 1], [B.log, 1], [B.charcoal, 1]]
+export const fuels = [[B.board, 1], [B.log, 1], [B.charcoal, 1], [B.darkBoard, 1], [B.whiteBoard, 1]]
 
 export function restoreFurnace(value) {
   if (!value || !Number.isInteger(value.index) || !smelting[value.index] ||

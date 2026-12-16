@@ -1,4 +1,5 @@
 import { hash } from './world.js'
+import { blocks, blockData } from './block-catalog.js'
 import { B, flower, tool } from './rules.js'
 export const tint = [
   '',
@@ -36,16 +37,18 @@ export const tint = [
   '#adbcd1',
   '#55fcee',
   '#af7445', '#75747c', '#e5c689', '#bf7255', '#d18a54', '#515766', '#aa6e44', '#383842',
-  '#b17c45', '#86858b', '', '', '', '#81c941', '#926039'
+  ...blocks.map(row=>row[4])
 ]
-export const ATLAS_ROWS = 7
-const grassSide = 47, logEnd = 48, benchTop = 42, furnaceTop = 43
+export const ATLAS_ROWS = 16
+const grassSide = 120, logEnd = 121, benchTop = 122, furnaceTop = 123
+const decorativeTiles = [grassSide, logEnd, benchTop, furnaceTop]
+const textureSeed = { [grassSide]:47, [logEnd]:48, [benchTop]:42, [furnaceTop]:43 }
 export const tileFor = (b, face) =>
   b === B.grass ? (face === 2 ? B.grass : face === 3 ? B.soil : grassSide) :
   b === B.log && (face === 2 || face === 3) ? logEnd :
   b === B.workbench && face === 2 ? benchTop :
   b === B.furnace && (face === 2 || face === 3) ? furnaceTop :
-  b
+  blockData[b]?.[5] === 'shape' ? B.board : b
 const colors = {}
 function shade(hex, f) {
   const k = hex + Math.round(f * 32)
@@ -61,14 +64,15 @@ export function makeAtlas() {
   canvas.height = ATLAS_ROWS * 16
   const c = canvas.getContext('2d')
   c.imageSmoothingEnabled = false
-  for (let b = 1; b <= logEnd; b++) {
+  for (const b of [...tint.keys()].slice(1).concat(decorativeTiles)) {
     const u = (b % 8) * 16,
       v = Math.floor(b / 8) * 16
     const px = (x, y, col, w = 1, h = 1) => {
       c.fillStyle = col
       c.fillRect(u + x, v + y, w, h)
     }
-    const r = (x, y, k = 0) => hash(x, y, 17 * b + k)
+    const r = (x, y, k = 0) => hash(x, y, 17 * (textureSeed[b] ?? b) + k)
+    const motif = blockData[b]?.[5]
     const line = (x, y, x2, y2, col) => {
       const steps = Math.max(Math.abs(x2 - x), Math.abs(y2 - y), 1)
       for (let i = 0; i <= steps; i++)
@@ -204,7 +208,78 @@ export function makeAtlas() {
           if (b === B.basalt && (15 - x + y) % 7 === 0) f *= 0.9
         }
         if (b === 7 || b === 31) f = 0.93 + 0.1 * r(x >> 2, y)
-        px(x, y, shade(col, f))
+        const edge = Math.min(x,y,15-x,15-y)
+        const d = Math.abs(x-7.5) + Math.abs(y-7.5)
+        if (motif === 'brick' || motif === 'moss') {
+          const row = y % 5, off = (x + 5 * Math.floor(y/5)) % 8
+          f *= row === 4 || !off ? 0.62 : row === 0 ? 1.13 : 1 + 0.15 * (m - 0.5)
+          if (motif === 'moss' && row < 4 && r(x>>1,y>>1,9) > 0.61)
+            col = y < 6 ? '#86a65c' : '#688951'
+        }
+        if (motif === 'slate') f *= (y + (x>>2))%4===0 ? 0.72 : y%5===0 ? 1.12 : 0.97
+        if (motif === 'carved') f *= (edge === 1 || d === 5 || d === 6) ? 0.72 : edge===2 || d===7 ? 1.16 : 1
+        if (motif === 'tile') {
+          const e = Math.min(x%8,y%8,7-x%8,7-y%8)
+          f *= e===0 ? 0.68 : x%8===1 || y%8===1 ? 1.17 : 1
+          if (e>1 && (x+y)%7===0) f *= 1.08
+        }
+        if (motif === 'metal' || motif === 'patina') {
+          if (edge===0) f *= 0.65
+          if (x===1 || y===1) f *= 1.19
+          if (motif === 'patina' && r(x>>2,y>>2,31)<0.27) col='#92805c'
+          if (b === B.riveted && (x%10===2 || x%10===3) && (y%10===2 || y%10===3))
+            col = x%10===2 && y%10===2 ? '#f3c89b' : '#624136'
+          else if (edge>1 && (x+2*y)%11===1) f *= 1.06
+        }
+        if (motif === 'gold' || motif === 'inlay') {
+          if (edge===2 || d===4 || ((x+y)%7===0 && d>=4 && d<=7))
+            col = motif === 'gold' ? '#e9ba51' : (x%2 ? '#8de3d6' : '#bba9da')
+          if (edge===0 || d===5) f *= 0.72
+        }
+        if (motif === 'rings') {
+          const r2 = Math.hypot(x-7.5,y-7.5)+0.8*(m-0.5)
+          f *= edge===0 || Math.floor(r2)%3===2 ? 0.68 : 1.1
+        }
+        if (motif === 'wood' || motif === 'frame' || motif === 'parquet') {
+          const step = motif === 'parquet' && ((x>>3)+(y>>3))%2 ? x : y
+          f *= step%4===3 ? 0.71 : step%4===0 ? 1.12 : 0.91+0.14*q
+          if (motif === 'frame' && (edge===0 || edge===2)) col='#65472f'
+          if (motif === 'parquet') col=(x>>3)===(y>>3) ? '#c68e58' : '#916948'
+        }
+        if (motif === 'woven') {
+          const vert = ((x>>2)+(y>>2))%2===1
+          f *= (vert ? x : y)%4===3 ? 0.67 : (vert ? x : y)%4===0 ? 1.16 : 1
+        }
+        if (motif === 'hedge') {
+          f *= m*0.44+0.73
+          if (q>0.89 && b===B.roseHedge) col='#f5b4bc'
+          else if (q>0.93) f *= 1.15
+        }
+        if (motif === 'glass' || motif === 'lattice') {
+          const bars = motif === 'lattice' && (x%7===0 || y%7===0)
+          const flecks = x+y===8 || x+y===23 || (b===B.smokeGlass && x===3 && y<12)
+          if (edge===0 || bars) f *= b===B.latticeGlass ? 0.70 : 0.85
+          else if (flecks || (q>0.97 && edge<5)) f *= 1.22
+          else if (b === B.smokeGlass && q > 0.40)
+            col='rgba(116,118,146,0.47)'
+          else if ((b===B.aquaGlass || b===B.amberGlass) && q>0.7)
+            col = b===B.aquaGlass ? 'rgba(101,211,221,0.53)' : 'rgba(229,167,71,0.53)'
+          else continue
+        }
+        if (motif === 'lamp' || motif === 'lantern') {
+          if (edge===0 || (motif==='lantern' && (x===3 || x===12))) col='#764930'
+          else if (edge===1 || (motif==='lamp' && (x%4===0 || y%4===0))) col=motif==='lamp' ? '#55b5a6' : '#bb6f37'
+          else col=motif==='lamp' ? '#b3ffe8' : '#fff1b9'
+        }
+        if (motif === 'glassRock') f *= (x-y+16)%7===0 ? 1.26 : m<0.32 ? 0.68 : 0.91
+        if (motif === 'mosaic') {
+          const a = x%8, b = y%8, diag = Math.abs(a-3.5)+Math.abs(b-3.5)
+          if (a===0 || b===0 || diag<2) col='#e5cfaa'
+          else f *= diag===3 ? 0.63 : 0.98+0.2*m
+        }
+        if (motif === 'fleck') f *= q>0.84 ? 1.19 : q<0.13 ? 0.70 : 1
+        if (motif === 'rib') f *= x%4===0 || y===0 || y===15 ? 0.67 : x%4===1 ? 1.14 : 0.99
+        px(x, y, col.startsWith('rgba(') ? col : shade(col, f))
       }
   }
   return canvas
@@ -226,11 +301,24 @@ export function icon(atlas, b, size = 48) {
     }
     c.restore()
   }
-  if (flower(b) || tool(b) || b === B.charcoal) side(b, [2.3, 0, 0, 2.3, 2, 2], 0)
-  else {
-    side(tileFor(b, 2), [1.125, 0.54, -1.125, 0.54, 20, 1.5], 0)
-    side(tileFor(b, 0), [1.125, 0.54, 0, 1.22, 2, 10], 0.11)
-    side(tileFor(b, 1), [1.125, -0.54, 0, 1.22, 20, 18.5], 0.32)
+  const box = (x0,y0,z0,x1,y1,z1) => {
+    const p = (x,z) => [20 + 18*(x-z),1.5+8.64*(x+z)+19.52*(1-y1)]
+    const w=x1-x0, d=z1-z0, h=y1-y0
+    side(tileFor(b,2),[1.125*w,0.54*w,-1.125*d,0.54*d,...p(x0,z0)],0)
+    side(tileFor(b,0),[1.125*w,0.54*w,0,1.22*h,...p(x0,z1)],0.11)
+    side(tileFor(b,1),[1.125*d,-0.54*d,0,1.22*h,...p(x1,z1)],0.32)
   }
+  if (flower(b) || tool(b) || b === B.charcoal) side(b,[2.3,0,0,2.3,2,2],0)
+  else if (b === B.slab) box(0,0,0,1,0.5,1)
+  else if (b >= B.stair && b <= B.stairSouth) {
+    box(0,0,0,1,0.5,1)
+    box(0.5,0.5,0,1,1,1)
+  } else if (b === B.fence) {
+    box(0.43,0.2,0,0.57,0.35,0.45)
+    box(0.43,0.6,0,0.57,0.75,0.45)
+    box(0.36,0,0.36,0.64,1,0.64)
+    box(0.44,0.2,0.63,0.56,0.35,1)
+    box(0.44,0.6,0.63,0.56,0.75,1)
+  } else box(0,0,0,1,1,1)
   return cv.toDataURL()
 }

@@ -33,7 +33,7 @@ const stages = [
   { title:'はじまり', at:0, blocks:[B.log,B.log,B.stone,B.soil,B.log,B.stone,B.sand,B.soil,B.stone,B.log,B.stone,B.grass] },
   { title:'木立', at:12, blocks:[B.log,B.soil,B.leaf,B.stone,B.board,B.log,B.stone,B.gold,B.sand,B.stone,B.sand,B.grass] },
   { title:'鉱脈', at:36, blocks:[B.stone,B.copper,B.stone,B.log,B.crystal,B.stone,B.moss,B.copper,B.soil,B.stone,B.rock,B.log] },
-  { title:'空の宝庫', at:72, blocks:[B.log,B.crystal,B.copper,B.sandstone,B.stone,B.terracotta,B.sand,B.snow,B.crate,B.log,B.moss,B.lamp,B.stone,B.copperTile] }
+  { title:'空の宝庫', at:72, blocks:[B.log,B.crystal,B.copper,B.sandstone,B.stone,B.terracotta,B.sand,B.snow,B.crate,B.log,B.moss,B.lamp,B.stone,B.copperTile,B.log,B.gold,B.leaf,B.soil,B.grass,B.stone] }
 ]
 export function oneStage(mined) {
   const i = stages.findLastIndex(({at}) => mined >= at)

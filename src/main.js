@@ -13,6 +13,8 @@ import {
   key,
   names,
   palette,
+  blockCategory,
+  blockCategories,
   placeable,
   handRecipes,
   recipes,
@@ -27,6 +29,9 @@ import {
 import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, hardness } from './player.js'
 import { Room } from './network.js'
 import { bindTouchUi } from './touch-ui.js'
+import { catalogMatches } from './catalog-search.js'
+import { crateAccepts, crateMove, crateSlots, restoreCrate } from './crate.js'
+import { inventoryShape, placedShape } from './block-shapes.js'
 import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
@@ -384,7 +389,8 @@ function connect(world) {
           bag: game.bag,
           belt: game.belt,
           slot: game.slot,
-          furnace: game.furnace
+          furnace: game.furnace,
+          stash: game.stash
         })
       joining = false
       pending.clear()
@@ -501,6 +507,7 @@ function startGame(g) {
     bag,
     belt,
     furnace: restoreFurnace(g.furnace),
+    stash: restoreCrate(g.stash),
     name: g.name,
     room: !!room,
     slot: g.slot || 0,
@@ -578,6 +585,7 @@ function choose(slot) {
   renderBelt(true)
 }
 function equip(b) {
+  b = inventoryShape(b)
   const i = game.belt.indexOf(b)
   if (i < 0) game.belt[game.slot] = b
   else game.slot = i
@@ -595,7 +603,7 @@ function give(b, n) {
   }
   changed = true
 }
-function inventory(tab = 'bag', station = null) {
+function inventory(tab = 'bag', station = null, filters = {}) {
   if (!game) return
   if (pending.size && !game.creative) {
     toast('建築を保存中です')
@@ -604,7 +612,14 @@ function inventory(tab = 'bag', station = null) {
   const { bag, belt, slot, creative } = game
   const atBench = Number.isInteger(station) && game.world.blocks[station] === B.workbench
   const list = atBench ? recipes : handRecipes
-  const blocks = creative ? palette : palette.filter((b) => bag[b] > 0)
+  const blocks = palette.filter(b => inventoryShape(b) === b && (creative || bag[b] > 0))
+  const category = tab === 'bag' ? '建材・持ち物' : '作るもの・材料'
+  const tools = '<div class="catalog-toolbar"><input id="catalogQuery" type="search" maxlength="48" aria-label="' + category +
+    'を検索" placeholder="' + category + 'を検索" autocomplete="off" enterkeyhint="search">' +
+    '<select id="catalogCategory" aria-label="分類"><option value="">すべて</option>' +
+    blockCategories.map(name=>'<option>'+name+'</option>').join('') + '</select>' +
+    (tab === 'craft' && !creative ? '<label class="catalog-check"><input type="checkbox" id="readyRecipes"> 作れるものだけ</label>' : '') +
+    '<output id="catalogCount" class="catalog-count"></output></div>'
   const body =
     tab === 'bag'
       ? (blocks.length
@@ -671,7 +686,7 @@ function inventory(tab = 'bag', station = null) {
         '">バッグ</button><button id="craftTab" class="' +
         (tab === 'craft' ? 'primary' : '') +
         '">クラフト</button></div>') +
-      body +
+      '<section class="catalog-panel">' + tools + '<div class="catalog-results">' + body + '<p class="empty" id="catalogNone" hidden>見つかりませんでした</p></div></section>' +
       (!atBench && tab === 'craft' ? '<p class="fine">木の板4枚で作業台を作り、置いて開くと他のレシピを使えます。</p>' : '') +
       '<div class="slots">' +
       belt
@@ -691,6 +706,39 @@ function inventory(tab = 'bag', station = null) {
     resume
   )
   $('done').onclick = resume
+  const query = $('catalogQuery'), kind = $('catalogCategory'), ready = $('readyRecipes')
+  query.value = filters.query || ''
+  kind.value = filters.kind || ''
+  if (ready) ready.checked = !!filters.ready
+  const entries = [...dlg.querySelectorAll('[data-block], [data-recipe]')].map(el => {
+    const recipe = el.dataset.recipe === undefined ? null : list[+el.dataset.recipe]
+    const b = recipe ? recipe[0] : +el.dataset.block
+    return {el,category:blockCategory(b),labels:[names[b],...(recipe ? recipe[2].map(([i])=>names[i]) : [])]}
+  })
+  const currentFilters = () => ({query:query.value,kind:kind.value,ready:!!ready?.checked})
+  const filter = () => {
+    let visible = 0
+    for (const {el,category,labels} of entries) {
+      const shown = (!kind.value || kind.value === category) && (!ready?.checked || !el.disabled) && catalogMatches(query.value,labels)
+      el.hidden = !shown
+      if (shown) visible++
+    }
+    $('catalogCount').textContent = visible + '件'
+    $('catalogNone').hidden = visible !== 0 || entries.length === 0
+  }
+  query.addEventListener('input',filter)
+  kind.addEventListener('change',filter)
+  if (ready) ready.addEventListener('change',filter)
+  filter()
+  const reopen = (mode = tab, where = station) => {
+    const left = dlg.querySelector('.grid, .crafts'), position = left?.scrollTop ?? 0
+    const panelPosition = dlg.querySelector('.catalog-results')?.scrollTop ?? 0
+    const state = currentFilters()
+    inventory(mode,where,state)
+    const next = dlg.querySelector('.grid, .crafts')
+    if (next) next.scrollTop = position
+    dlg.querySelector('.catalog-results')?.scrollTo(0,panelPosition)
+  }
   if (!creative && !atBench) {
     $('craftTab').onclick = () => inventory('craft')
     $('bagTab').onclick = () => inventory('bag')
@@ -698,12 +746,12 @@ function inventory(tab = 'bag', station = null) {
   for (const b of dlg.querySelectorAll('[data-idx]'))
     b.onclick = () => {
       choose(+b.dataset.idx)
-      inventory(tab, station)
+      reopen()
     }
   for (const b of dlg.querySelectorAll('[data-block]'))
     b.onclick = () => {
       equip(+b.dataset.block)
-      inventory()
+      reopen('bag',null)
     }
   for (const el of dlg.querySelectorAll('[data-recipe]'))
     el.onclick = () => {
@@ -717,7 +765,6 @@ function inventory(tab = 'bag', station = null) {
       if (!recipe) return
       const [b, n, need] = recipe
       if ((!creative && !canCraft(bag, recipe)) || (tool(b) && bag[b])) return
-      const scroll = dlg.querySelector('.crafts').scrollTop
       if (creative && placeable(b)) equip(b)
       else {
         if (!creative) for (const [id, num] of need) give(id, -num)
@@ -726,11 +773,49 @@ function inventory(tab = 'bag', station = null) {
       renderBelt()
       sound('craft')
       save(true)
-      inventory('craft', station)
-      const craftList = dlg.querySelector('.crafts')
-      if (craftList) craftList.scrollTop = scroll
+      reopen('craft',station)
       toast(names[b] + (tool(b) ? ' を装備しました' : ' ×' + n + ' を作成しました'))
     }
+}
+function openCrate(station, bulk = false) {
+  if (!game || game.creative || game.world.blocks[station] !== B.crate) return
+  if (pending.size) { toast('建築を保存中です'); return }
+  const {bag,stash} = game
+  const list = (source, direction) => {
+    const entries = Object.entries(source).filter(([id,n])=>crateAccepts(+id) && n > 0)
+    return entries.length ? entries.map(([id,n])=>
+      '<button data-crate="' + direction + ':' + id + '" aria-label="' + names[id] + 'を' +
+      (direction === 'store' ? 'しまう' : '取り出す') + '"' +
+      (crateMove(bag,stash,+id,direction,true) ? '' : ' disabled') + '>' +
+      item(+id,27) + '<span>' + names[id] + '</span><b>×' + n + '</b></button>').join('')
+      : '<p class="fine">空です</p>'
+  }
+  show('crate','木箱', '<p class="meta">このワールドの自分専用収納 ・ ' +
+    Object.keys(stash).length + ' / ' + crateSlots + '種類</p>' +
+    '<label class="catalog-check"><input id="crateBulk" type="checkbox"' + (bulk ? ' checked' : '') + '> まとめて移す</label>' +
+    '<div class="crate-columns"><section><h3>持ち物 → しまう</h3>' + list(bag,'store') +
+    '</section><section><h3>木箱 → 取り出す</h3>' + list(stash,'take') + '</section></div>' +
+    '<button id="done" class="primary">ゲームに戻る</button>',resume)
+  $('done').onclick = resume
+  for(const button of dlg.querySelectorAll('[data-crate]')) button.onclick = () => {
+    if (pending.size || game.world.blocks[station] !== B.crate) return
+    const [direction,key] = button.dataset.crate.split(':'), b=+key
+    const all = $('crateBulk').checked, amount = crateMove(bag,stash,b,direction,all)
+    if (!amount) return
+    if (direction === 'store') {
+      give(b,-amount)
+      stash[b] = (stash[b] || 0) + amount
+    } else {
+      give(b,amount)
+      stash[b] -= amount
+      if (!stash[b]) delete stash[b]
+    }
+    const y = dlg.scrollTop
+    renderBelt()
+    save(true)
+    openCrate(station,all)
+    dlg.scrollTop = y
+  }
 }
 function furnace(station) {
   if (!game || game.world.blocks[station] !== B.furnace) {
@@ -824,16 +909,17 @@ function apply(i, b, own) {
   const [x, y, z] = coords(i)
   view.change(x, y, z, b, tint[old])
   const p = game.p
-  if (!own && solid(b) && overlaps(p, x, y, z)) {
+  if (!own && solid(b) && overlaps(p, x, y, z, b, world)) {
     for (let k = 0; k < H && blocked(world, p.x, p.y, p.z); k++) p.y += 0.5
     if (blocked(world, p.x, p.y, p.z)) respawn(false)
   }
   if (own) {
     if (!game.creative) {
       if (!b) {
-        give(old, 1)
-        toast('+1　' + names[old], 850)
-      } else give(b, -1)
+        const drop = inventoryShape(old)
+        give(drop, 1)
+        toast('+1　' + names[drop], 850)
+      } else give(inventoryShape(b), -1)
       renderBelt()
     }
     changed = true
@@ -872,6 +958,7 @@ function use(forcePlacement = false) {
   const placingAgainst = forcePlacement || controls.sneak || controls.keys.has('ControlLeft') || controls.keys.has('KeyC')
   if (!placingAgainst && station === B.workbench) return inventory('craft', hit.i)
   if (!placingAgainst && station === B.furnace) return furnace(hit.i)
+  if (!placingAgainst && !game.creative && station === B.crate) return openCrate(hit.i)
   const b = chosen(),
     p = game.p
   if (!b) return
@@ -888,19 +975,20 @@ function use(forcePlacement = false) {
   if (!hit?.place) return
   const [x, y, z] = hit.place,
     w = game.world,
-    old = w.get(x, y, z)
-  if (y < 1 || solid(old) || b === old || (solid(b) && overlaps(p, x, y, z))) return
+    old = w.get(x, y, z),
+    placing = placedShape(b,p.yaw)
+  if (y < 1 || solid(old) || placing === old || (solid(placing) && overlaps(p, x, y, z, placing, w))) return
   if (flower(b) && !solid(w.get(x, y - 1, z))) return
-  if (!game.creative && (game.bag[b] || 0) <= [...pending.values()].filter((v) => v === b).length) return
+  if (!game.creative && (game.bag[b] || 0) <= [...pending.values()].filter((v) => inventoryShape(v) === b).length) return
   swing()
-  edit(key(x, y, z), b)
+  edit(key(x, y, z), placing)
 }
 function actions(t, dt) {
   const c = controls
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
   $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
   const stationButton = $('station')
-  const station = hit?.b === B.workbench || hit?.b === B.furnace
+  const station = hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && hit?.b === B.crate)
   stationButton.hidden = !station
   if (station) {
     const label = names[hit.b] + 'を開く'
@@ -1288,6 +1376,7 @@ function bind() {
     const station = trace(game.world, game.p, false, game.creative ? 7.4 : 5.8)
     if (station?.b === B.workbench) inventory('craft', station.i)
     if (station?.b === B.furnace) furnace(station.i)
+    if (station?.b === B.crate) openCrate(station.i)
   }
   $('fly').onclick = fly
   window.addEventListener('blur', () => {

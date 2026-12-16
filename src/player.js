@@ -1,24 +1,39 @@
 import { R, H, key, solid, wet, inside, flower } from './rules.js'
 import { clamp } from './world.js'
 import { oneSpawn, ONE_VOID } from './one-block.js'
+import { FENCE, isPartial, shapeBoxes, intersectsBox, rayBox } from './block-shapes.js'
 const RAD = 0.29,
   HEIGHT = 1.79
-export function overlaps(p, x, y, z) {
-  return (
-    p.x + RAD > x &&
-    p.x - RAD < x + 1 &&
-    p.z + RAD > z &&
-    p.z - RAD < z + 1 &&
-    p.y + HEIGHT > y &&
-    p.y < y + 1
-  )
+export function overlaps(p,x,y,z,b=1,w) {
+  return shapeBoxes(w,b,x,y,z).some(box=>intersectsBox(p,RAD,HEIGHT,box,x,y,z))
 }
-export function blocked(w, x, y, z) {
-  if (Math.abs(x) > R - RAD - 0.01 || Math.abs(z) > R - RAD - 0.01 || y < 0.1 || y > H + 2) return true
-  for (let i = Math.floor(x - RAD); i <= Math.floor(x + RAD); i++)
-    for (let j = Math.floor(y); j <= Math.floor(y + HEIGHT - 0.00001); j++)
-      for (let k = Math.floor(z - RAD); k <= Math.floor(z + RAD); k++) if (solid(w.get(i, j, k))) return true
+export function blocked(w,x,y,z) {
+  if (Math.abs(x)>R-RAD-0.01 || Math.abs(z)>R-RAD-0.01 || y<0.1 || y>H+2) return true
+  const p={x,y,z}
+  for(let i=Math.floor(x-RAD);i<=Math.floor(x+RAD);i++)
+    for(let j=Math.floor(y);j<=Math.floor(y+HEIGHT-0.00001);j++)
+      for(let k=Math.floor(z-RAD);k<=Math.floor(z+RAD);k++){
+        const b=w.get(i,j,k)
+        if(solid(b)&&overlaps(p,i,j,k,b,w)) return true
+      }
   return false
+}
+function stepSurface(w,x,y,z){
+  // Reach the next half step without jumping, but do not step blindly into
+  // a full wall or through a fence rail.
+  const limit=y+.5301
+  let highest=y
+  for(let i=Math.floor(x-RAD);i<=Math.floor(x+RAD);i++)
+    for(let j=Math.floor(y);j<=Math.floor(limit);j++)
+      for(let k=Math.floor(z-RAD);k<=Math.floor(z+RAD);k++){
+        const b=w.get(i,j,k)
+        if(!solid(b)||b===FENCE)continue
+        for(const box of shapeBoxes(w,b,i,j,k)){
+          const top=j+box[4]
+          if(top>highest+0.0001&&top<=limit&&x+RAD>i+box[0]&&x-RAD<i+box[3]&&z+RAD>k+box[2]&&z-RAD<k+box[5])highest=top
+        }
+      }
+  return highest
 }
 export function createPlayer(world, last) {
   const p = {
@@ -92,8 +107,17 @@ export function step(w, p, input, dt, creative, auto) {
     if (!d) continue
     const a = p.x + (axis === 'x' ? d : 0),
       b = p.z + (axis === 'z' ? d : 0)
-    if (!blocked(w, a, p.y, b)) p[axis] += d
-    else if (
+    if (!blocked(w,a,p.y,b)) { p[axis]+=d; continue }
+    if (grounded && !p.flight && !water && p.vy <= 0) {
+      const top=stepSurface(w,a,p.y,b)
+      if(top>p.y && !blocked(w,p.x,top+0.0001,p.z) && !blocked(w,a,top+0.0001,b)){
+        p.y=top+0.0001
+        p.vy=0
+        p[axis]+=d
+        continue
+      }
+    }
+    if (
       (grounded || water) &&
       auto &&
       !p.flight &&
@@ -105,8 +129,8 @@ export function step(w, p, input, dt, creative, auto) {
       p.vy = 8.52
     }
   }
-  const dy = p.vy * dt
-  if (!blocked(w, p.x, y + dy, p.z)) p.y += dy
+  const height=p.y, dy=p.vy*dt
+  if (!blocked(w,p.x,height+dy,p.z)) p.y+=dy
   else {
     if (p.vy < 0 && !creative && !water && p.vy < -15 && p.hurt <= 0) {
       p.health -= Math.floor((-p.vy - 12) / 2.65)
@@ -116,10 +140,10 @@ export function step(w, p, input, dt, creative, auto) {
       hi = 1
     for (let j = 0; j < 12; j++) {
       const mid = (lo + hi) / 2
-      if (blocked(w, p.x, y + dy * mid, p.z)) hi = mid
+      if (blocked(w,p.x,height+dy*mid,p.z)) hi = mid
       else lo = mid
     }
-    p.y = y + dy * lo
+    p.y=height+dy*lo
     p.vy = 0
   }
   const walk = grounded && !p.flight ? Math.hypot(p.x - x, p.z - z) : 0
@@ -139,10 +163,21 @@ export function trace(world, p, liquid = false, reach = 6.7) {
   while (dist <= reach) {
     const [x, y, z] = pos,
       b = world.get(x, y, z)
-    if (b && (!wet(b) || (liquid && axis !== -1))) {
-      const place = pos.slice()
-      if (axis >= 0 && !flower(b)) place[axis] -= sign[axis]
-      return { x, y, z, i: key(x, y, z), b, place: inside(...place) ? place : null, dist }
+    if(b&&(!wet(b)||(liquid&&axis!==-1))){
+      let match={dist,axis}
+      if(isPartial(b)){
+        const leave=Math.min(...next)
+        match=null
+        for(const box of shapeBoxes(world,b,x,y,z)){
+          const q=rayBox(start,dir,box,x,y,z)
+          if(q&&q.dist>=dist-0.000001&&q.dist<=leave+0.000001&&q.dist<=reach&&(!match||q.dist<match.dist))match=q
+        }
+      }
+      if(match){
+        const place=pos.slice(), face=match.axis
+        if(face>=0&&!flower(b))place[face]-=sign[face]
+        return {x,y,z,i:key(x,y,z),b,place:inside(...place)?place:null,dist:match.dist}
+      }
     }
     axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2
     pos[axis] += sign[axis]
@@ -152,6 +187,7 @@ export function trace(world, p, liquid = false, reach = 6.7) {
   return null
 }
 export function hardness(b, bag) {
+  if (isPartial(b)) return 0.47
   if (flower(b)) return 0.08
   if ([5, 15, 19, 30, 10].includes(b)) return 0.17
   if ([1, 2, 6, 14, 26].includes(b)) return 0.3

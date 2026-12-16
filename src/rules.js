@@ -1,3 +1,5 @@
+import { blocks, blockData } from './block-catalog.js'
+
 // Save IDs are append-only. Coordinates are centred on the valley.
 export const R = 112,
   W = R * 2,
@@ -47,7 +49,8 @@ export const B = Object.freeze({
   copperTile: 38,
   basalt: 39,
   crate: 40,
-  charcoal: 41
+  charcoal: 41,
+  ...Object.fromEntries(blocks.map(([id,key])=>[key,id]))
 })
 export const names = [
   '空気',
@@ -91,15 +94,34 @@ export const names = [
   '磨いた銅',
   '磨いた玄武岩',
   '木箱ブロック',
-  '木炭'
+  '木炭',
+  ...blocks.map(row=>row[2])
 ]
 export const palette = [
   1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 7,
-  31, 34, 35, 36, 37, 38, 39, 40
+  31, 34, 35, 36, 37, 38, 39, 40,
+  ...blocks.map(row=>row[0])
 ]
 export const bar = [1, 4, 8, 3, 10, 11, 16, 5, 23]
 export const tool = b => b === B.pick || b === B.drill
-export const placeable = b => palette.includes(b)
+const placeableIds = new Set(palette)
+export const placeable = b => placeableIds.has(b)
+const glassIds = new Set([B.window,B.smokeGlass,B.aquaGlass,B.amberGlass,B.latticeGlass])
+export const glassBlock = b => glassIds.has(b)
+const lightIds = new Set([B.lamp,B.crystalLamp,B.paperLamp])
+export const lightBlock = b => lightIds.has(b)
+const categories = {
+  '自然': [1,2,5,6,7,14,15,19,20,21,22,23,24,25,29,30,31],
+  '石材': [3,9,16,18,26,27,28,36,39],
+  '木材': [4,8,40],
+  '金属': [12,38],
+  'ガラス': [10],
+  '装飾': [11,13,17,37],
+  '設備': [32,33,34,35,41]
+}
+const basicCategory = Object.fromEntries(Object.entries(categories).flatMap(([category,ids])=>ids.map(id=>[id,category])))
+export const blockCategory = b => blockData[b]?.[3] ?? basicCategory[b] ?? 'その他'
+export const blockCategories = Object.freeze(Object.keys(categories))
 export const recipes = [
   [8, 4, [[4, 1]]],
   [B.workbench, 1, [[B.board, 4]]],
@@ -187,7 +209,53 @@ export const recipes = [
   ],
   [B.furnace, 1, [[B.stone, 8]]],
   [B.sandstone, 4, [[B.sand, 4]]],
-  [B.crate, 2, [[B.board, 3], [B.log, 1]]]
+  [B.crate, 2, [[B.board, 3], [B.log, 1]]],
+
+  // Building catalog. None require survival drops unavailable in One Block.
+  [B.stoneBrick, 4, [[B.stone, 4]]],
+  [B.carvedStone, 2, [[B.stoneBrick, 2], [B.sand, 1]]],
+  [B.sandBrick, 4, [[B.sandstone, 4]]],
+  [B.carvedSand, 4, [[B.sandBrick, 4], [B.copper, 1]]],
+  [B.blueTile, 4, [[B.chalkTile, 4], [B.crystal, 1]]],
+  [B.copperPlate, 2, [[B.copperTile, 2]]],
+  [B.patina, 2, [[B.copperPlate, 2], [B.leaf, 1]]],
+  [B.riveted, 3, [[B.copperPlate, 2], [B.stone, 1]]],
+  [B.goldInlay, 4, [[B.stoneBrick, 4], [B.gold, 1]]],
+  [B.endwood, 4, [[B.log, 2]]],
+  [B.cedarFrame, 2, [[B.board, 2], [B.log, 1]]],
+  [B.whiteBoard, 4, [[B.board, 4], [B.sand, 1]]],
+  [B.parquet, 4, [[B.darkBoard, 2], [B.whiteBoard, 2]]],
+  [B.woven, 3, [[B.leaf, 2], [B.board, 1]]],
+  [B.hedge, 4, [[B.leaf, 4]]],
+  [B.goldHedge, 3, [[B.hedge, 3], [B.gold, 1]]],
+  [B.roseHedge, 3, [[B.hedge, 3], [B.terracotta, 1], [B.snow, 1]]],
+  [B.mossBrick, 4, [[B.stoneBrick, 3], [B.moss, 1]]],
+  [B.smokeGlass, 4, [[B.window, 4], [B.charcoal, 1]]],
+  [B.aquaGlass, 4, [[B.window, 4], [B.crystal, 1]]],
+  [B.amberGlass, 4, [[B.window, 4], [B.copper, 1]]],
+  [B.latticeGlass, 4, [[B.window, 3], [B.board, 1]]],
+  [B.snowBrick, 4, [[B.snow, 4]]],
+  [B.crystalLamp, 2, [[B.lamp, 1], [B.crystal, 1], [B.window, 1]]],
+  [B.paperLamp, 2, [[B.lamp, 1], [B.whiteBoard, 1], [B.window, 1]]],
+  [B.obsidian, 4, [[B.basalt, 4], [B.crystal, 1]]],
+  [B.blueMosaic, 4, [[B.blueTile, 3], [B.chalkTile, 1]]],
+  [B.redMosaic, 4, [[B.clinker, 3], [B.chalkTile, 1]]],
+  [B.greenMosaic, 4, [[B.patina, 3], [B.chalkTile, 1]]],
+  [B.tuff, 4, [[B.stone, 3], [B.sand, 1]]],
+  [B.granite, 4, [[B.stone, 3], [B.copper, 1]]],
+  [B.pillaredStone, 4, [[B.chalkTile, 2], [B.stoneBrick, 2]]],
+  [B.stoneInlay, 4, [[B.slate, 3], [B.crystal, 1]]],
+
+  // Small structural pieces: stair IDs 82–84 are rotated states of ID 81.
+  [B.slab, 6, [[B.board, 3]]],
+  [B.stair, 4, [[B.board, 6]]],
+  [B.fence, 3, [[B.board, 4], [B.log, 1]]],
+
+  // Useful alternate paths to existing rock, foliage and wood materials.
+  [B.sand, 2, [[B.stone, 2]]],
+  [B.leaf, 2, [[B.grass, 1], [B.log, 1]]],
+  [B.white, 2, [[B.snow, 1], [B.sand, 1]]],
+  [B.board, 4, [[B.crate, 2]]]
 ]
 export const handRecipes = recipes.slice(0, 3)
 export const flower = (b) => b >= 21 && b <= 25

@@ -20,3 +20,5 @@ KGSアカウントでのログインが必須です。共有のOne Blockと平�
 - `public/` — 日本語のタイトル画面とゲーム画面
 - `server/` — Cloudflare Workers と Durable Objects によるルーム同期と永続化
 - `test/` — 地形生成とルームのテスト
+
+今後の拡張は [機能拡張の順番](docs/EXPANSION.md) を参照してください。

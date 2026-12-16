@@ -2,6 +2,12 @@ import * as T from 'three'
 import { key, H, W, R, CHUNK, solid, flower, wet } from './rules.js'
 import { hash } from './world.js'
 import { ATLAS_ROWS, tileFor } from './tiles.js'
+import * as blockRules from './rules.js'
+import { UNIT, isPartial, shapeBoxes, exposedRects } from './block-shapes.js'
+
+// Catalog helpers are introduced together with the expanded block inventory.
+const glassBlock = Reflect.get(blockRules,'glassBlock') ?? (b=>b===10)
+const lightBlock = Reflect.get(blockRules,'lightBlock') ?? (b=>b===11)
 
 // Outward normal, lower left, horizontal and vertical unit vectors.
 const planes = [
@@ -61,7 +67,7 @@ const corner = [
   [0, 1]
 ]
 const brightness = [0.53, 0.89, 1.12, 0.37, 0.77, 0.58, 1.04, 1.04]
-const opaque = (b) => solid(b) && b !== 10
+const opaque = b => solid(b) && !glassBlock(b) && !isPartial(b)
 class Batch {
   xyz = []
   uv = []
@@ -82,6 +88,31 @@ class Batch {
     return new T.Mesh(geo, material)
   }
 }
+function appendShape(w,b,x,y,z,batch,tint){
+  const boxes=shapeBoxes(w,b,x,y,z)
+  for(let f=0;f<6;f++){
+    const [n,start,u,v]=planes[f]
+    const axis=n.findIndex(Boolean), sign=n[axis]
+    const nx=x+n[0],ny=y+n[1],nz=z+n[2], neighbor=w.get(nx,ny,nz)
+    const masks=ny<0||opaque(neighbor)?[UNIT]:isPartial(neighbor)?shapeBoxes(w,neighbor,nx,ny,nz):[]
+    const tile=tileFor(8,f), lum=brightness[f]*tint
+    for(const rect of exposedRects(boxes,axis,sign,masks)){
+      const base=batch.xyz.length/3
+      for(const [s,t] of corner){
+        const p=start.map((a,k)=>{
+          const q=rect[k+3]-rect[k]
+          return rect[k]+q*(a+s*u[k]+t*v[k])
+        })
+        batch.xyz.push(x+p[0],y+p[1],z+p[2])
+        const crop=(vec)=>Math.max(0,Math.min(1,vec.reduce((sum,a,k)=>sum+a*(p[k]-start[k]),0)))
+        const texS=.003+crop(u)*.994,texT=.997-crop(v)*.994
+        batch.uv.push(((tile&7)+texS)/8,1-((tile>>3)+texT)/ATLAS_ROWS)
+        batch.rgb.push(lum*1.04,lum,lum*.96)
+      }
+      batch.indices.push(base,base+1,base+2,base,base+2,base+3)
+    }
+  }
+}
 export function buildChunk(w, x0, z0, materials) {
   const land = new Batch(),
     water = new Batch()
@@ -94,10 +125,11 @@ export function buildChunk(w, x0, z0, materials) {
         if (!b) continue
         const plant = flower(b),
           liquid = wet(b),
-          bright = b === 11 || b === 13
-        if (b === 11) lights.push([x + 0.5, y + 0.5, z + 0.5])
+          bright = lightBlock(b) || b === 13
+        if (lightBlock(b)) lights.push([x + 0.5, y + 0.5, z + 0.5])
         const batch = liquid ? water : land
         const tint = 0.93 + 0.13 * hash(x, z, y)
+        if(isPartial(b)){appendShape(w,b,x,y,z,batch,tint);continue}
         let shadow
         for (let f = plant ? 6 : 0; f < (plant ? 8 : 6); f++) {
           const [n, start, u, v] = planes[f],
@@ -107,7 +139,7 @@ export function buildChunk(w, x0, z0, materials) {
           const neighbor = w.get(nx, ny, nz)
           if (
             !plant &&
-            (ny < 0 || opaque(neighbor) || (liquid && wet(neighbor)) || (b === 10 && neighbor === 10))
+            (ny < 0 || opaque(neighbor) || (liquid && wet(neighbor)) || (glassBlock(b) && neighbor === b))
           )
             continue
           if (shadow === undefined) {
