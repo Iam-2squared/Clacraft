@@ -770,10 +770,17 @@ input::placeholder {
   border-radius: 3px;
   padding: 8px 14px;
 }
-#stats {
+/* Keep chat below the actual height of the status box in either world. */
+#leftHud {
   position: absolute;
   top: var(--safeTop);
   left: var(--safeLeft);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+#stats {
   font: 700 15px/1.5 system-ui;
   letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
@@ -927,9 +934,6 @@ input::placeholder {
   background: radial-gradient(ellipse at center, transparent 44%, #ee352184);
 }
 #chatLog {
-  position: absolute;
-  left: var(--safeLeft);
-  top: calc(var(--safeTop) + 80px);
   max-width: min(460px, 75vw);
   font-size: 14px;
   font-weight: 600;
@@ -1129,7 +1133,6 @@ button.round:active {
   }
   #chatLog {
     font-size: 12px;
-    top: calc(var(--safeTop) + 52px);
   }
   #vitals {
     font-size: 16px;
@@ -1299,7 +1302,6 @@ button.round:active {
   }
   #chatLog {
     max-width: 42vw;
-    top: calc(var(--safeTop) + 54px);
     font-size: 11px;
   }
 }
