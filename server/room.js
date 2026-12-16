@@ -1,0 +1,65 @@
+import {R,H,W,coords,palette,clean,MAX_PLAYERS} from '../src/rules.js'
+
+// The adapter supplies an iterable of open peers plus synchronous SQLite operations.
+// All edits for one room are serialized before broadcasting, including to the author.
+export function initialize(sql){
+  sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
+}
+export const snapshot=sql=>Array.from(sql('SELECT i,b FROM changes'),r=>[r.i,r.b])
+export function send(ws,m){
+  if(ws.readyState===1)try{ws.send(JSON.stringify(m))}catch{/* disappearing peer */}
+}
+const view=p=>({id:p.id,name:p.name,skin:p.skin,pos:p.pos})
+function broadcast(peers,msg,except){
+  for(const peer of peers)if(peer!==except)send(peer,msg)
+}
+export function join(ws,peers,sql,url){
+  const others=[...peers].filter(p=>p!==ws&&p.readyState===1)
+  if(others.length>=MAX_PLAYERS){ws.close(4001,'full');return}
+  const p={id:crypto.randomUUID().slice(0,12),name:clean(url.searchParams.get('name'),14)||'旅人',
+    skin:Number(url.searchParams.get('skin'))&7,pos:null,at:Date.now(),budget:40,chat:0,edit:0}
+  ws.serializeAttachment(p)
+  send(ws,{t:'hello',id:p.id,time:Date.now(),players:others.map(o=>o.deserializeAttachment()).filter(Boolean).map(view),changes:snapshot(sql)})
+  broadcast(others,{t:'join',...view(p)})
+}
+export function leave(ws,peers){
+  const p=ws.deserializeAttachment()
+  if(p)broadcast(peers,{t:'leave',id:p.id},ws)
+}
+export function receive(ws,data,peers,sql){
+  const p=ws.deserializeAttachment()
+  if(!p||typeof data!=='string'||data.length>512){ws.close(4002,'invalid');return}
+  const time=Date.now()
+  p.budget=Math.min(40,p.budget+(time-p.at)*.022)-1
+  p.at=time
+  if(p.budget<0){ws.close(4003,'too fast');return}
+  let m
+  try{m=JSON.parse(data)}catch{ws.close(4002,'invalid');return}
+  if(m?.t==='move'){
+    const a=m.pos
+    if(Array.isArray(a)&&a.length===5&&a.every(Number.isFinite)&&Math.abs(a[0])<=R&&a[1]>=0&&a[1]<=H+4&&Math.abs(a[2])<=R&&Math.abs(a[3])<7&&Math.abs(a[4])<2){
+      p.pos=a
+      broadcast(peers,{t:'move',id:p.id,pos:a},ws)
+    }
+  }else if(m?.t==='edit'){
+    const {i,b,old}=m
+    const valid=Number.isInteger(i)&&i>=W*W&&i<W*W*H&&(b===0||palette.includes(b))&&Number.isInteger(old)&&old>=0&&old<32&&old!==20
+    if(!valid){ws.close(4002,'invalid');return}
+    const [x,y,z]=coords(i)
+    const prev=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
+    const near=p.pos&&Math.hypot(x+.5-p.pos[0],y-.95-p.pos[1],z+.5-p.pos[2])<9.5
+    if(!near||time-p.edit<65||(prev&&prev.b!==old)){
+      send(ws,{t:'deny',i,b:prev?.b??old})
+    }else if(!prev&&Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n>=60000){
+      send(ws,{t:'deny',i,b:old,full:true})
+    }else{
+      sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b',i,b)
+      p.edit=time
+      broadcast(peers,{t:'edit',id:p.id,i,b})
+    }
+  }else if(m?.t==='chat'&&time-p.chat>750){
+    const text=clean(m.text,100)
+    if(text){p.chat=time;broadcast(peers,{t:'chat',id:p.id,name:p.name,text})}
+  }else if(m?.t==='ping')send(ws,{t:'pong',time})
+  ws.serializeAttachment(p)
+}

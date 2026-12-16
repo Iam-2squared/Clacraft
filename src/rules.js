@@ -1,0 +1,34 @@
+// Save IDs are append-only. Coordinates are centred on the valley.
+export const R=112, W=R*2, H=80, SEA=19, CHUNK=16, MAX_PLAYERS=8
+export const B=Object.freeze({
+  air:0, grass:1, soil:2, stone:3, log:4, leaf:5, sand:6, water:7, board:8,
+  brick:9, window:10, lamp:11, copper:12, crystal:13, snow:14, fir:15, red:16,
+  white:17, rock:18, gold:19, base:20, rose:21, reed:22, daisy:23, berry:24,
+  fern:25, path:26, blue:27, moss:28, ice:29, pink:30, flow:31,
+  pick:32, drill:33
+})
+export const names=['空気','草地','土','石','丸太','若葉','砂','水','木の板','レンガ','ガラス','灯り石','銅鉱石','星の結晶','雪','針葉','赤い瓦','しっくい','石積み','黄葉','岩盤','ポピー','ススキ','マーガレット','木の実','シダ','小道','藍色の瓦','苔石','氷','桜の葉','滝','石のつるはし','星のつるはし']
+export const palette=[1,2,3,4,5,6,8,9,10,11,12,13,14,15,16,17,18,19,21,22,23,24,25,26,27,28,29,30,7,31]
+export const bar=[1,4,8,3,10,11,16,5,23]
+export const recipes=[
+  [8,4,[[4,1]]],[32,1,[[8,2],[3,3]]],[18,4,[[3,4]]],[9,4,[[2,3],[3,1]]],
+  [10,4,[[6,3],[4,1]]],[11,4,[[12,1],[8,1]]],[16,6,[[9,2],[12,1]]],
+  [17,6,[[6,2],[3,1]]],[27,8,[[13,1],[3,2]]],[33,1,[[13,3],[12,2],[8,2]]],
+  [28,4,[[3,3],[5,1]]],[26,3,[[2,2],[6,1]]]
+]
+export const flower=b=>b>=21&&b<=25
+export const wet=b=>b===7||b===31
+export const solid=b=>b>0&&!wet(b)&&!flower(b)
+export const inside=(x,y,z)=>x>=-R&&x<R&&z>=-R&&z<R&&y>=0&&y<H
+export const key=(x,y,z)=>x+R+W*(z+R+y*W)
+export function coords(i){return [i%W-R,Math.floor(i/(W*W)),Math.floor(i/W)%W-R]}
+export const validRoom=s=>typeof s==='string'&&/^[CS][A-Z2-9]{7}$/.test(s)
+export const clean=(s,n)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu,'').trim().slice(0,n):''
+export function seedOf(str){
+  let n=2166136261
+  for(const ch of str)n=Math.imul(n^ch.codePointAt(0),16777619)
+  return n>>>0
+}
+export function canCraft(bag,recipe){
+  return recipe[2].every(([id,n])=>(bag[id]||0)>=n)
+}

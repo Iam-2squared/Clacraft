@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {join,receive,leave,initialize,snapshot} from '../server/room.js'
+import {key,coords,validRoom} from '../src/rules.js'
+function room(){
+  const db=new DatabaseSync(':memory:'),sql=(q,...args)=>db.prepare(q).all(...args)
+  initialize(sql)
+  const peers=[]
+  function add(name){
+    const peer={readyState:1,log:[],serializeAttachment(p){this.p=p},deserializeAttachment(){return this.p},
+      close(code){this.closed=code},send(m){this.log.push(JSON.parse(m))},emit(m){receive(this,JSON.stringify(m),peers,sql)}}
+    peers.push(peer)
+    join(peer,peers,sql,new URL('https://test/?name='+name))
+    return peer
+  }
+  return {peers,sql,add}
+}
+test('coordinate and room validation',()=>{
+  assert.deepEqual(coords(key(-10,70,111)),[-10,70,111])
+  assert.ok(validRoom('CABCDE98'))
+  assert.ok(!validRoom('X<body>'))
+})
+test('peers, optimistic conflicts, SQL restoration and ephemeral chat',()=>{
+  const {add,peers,sql}=room(),a=add('A'),b=add('B')
+  assert.equal(b.log[0].players[0].id,a.p.id)
+  for(const p of peers)p.emit({t:'move',pos:[0,20,1,0,0]})
+  const i=key(2,21,3)
+  a.emit({t:'edit',i,b:3,old:0})
+  assert.equal(b.log.at(-1).b,3)
+  b.emit({t:'edit',i,b:8,old:0})
+  assert.deepEqual(b.log.at(-1),{t:'deny',i,b:3})
+  b.emit({t:'chat',text:'こんにちは'})
+  assert.equal(a.log.at(-1).text,'こんにちは')
+  leave(a,peers)
+  assert.equal(b.log.at(-1).t,'leave')
+  initialize(sql)
+  assert.deepEqual(snapshot(sql),[[i,3]])
+  assert.deepEqual(add('C').log[0].changes,[[i,3]])
+})
+test('room limit, bounds, distance and invalid payloads',()=>{
+  const {add,sql}=room(),a=add('A')
+  a.emit({t:'move',pos:[0,20,1,0,0]})
+  a.emit({t:'edit',i:key(70,20,1),b:3,old:0})
+  assert.equal(a.log.at(-1).t,'deny')
+  a.emit({t:'edit',i:1,b:1,old:3})
+  assert.equal(a.closed,4002)
+  assert.deepEqual(snapshot(sql),[])
+  for(let i=1;i<8;i++)add('user')
+  assert.equal(add('extra').closed,4001)
+})
