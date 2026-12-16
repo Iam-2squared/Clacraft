@@ -1,5 +1,5 @@
 import { gearSpecs } from './expansion.js'
-import { B, blockCategory, glassBlock } from './rules.js'
+import { B, blockCategory, glassBlock, isBed } from './rules.js'
 
 export const armorParts=['head','body','legs','feet','guard']
 export const spec=id=>gearSpecs[id]
@@ -62,7 +62,7 @@ const axe=new Set([B.chest,B.workbench,B.crate,B.log,B.board])
 const trim=new Set([B.leaf,B.pink,B.fir,B.gold,B.hedge,B.goldHedge,B.roseHedge])
 export function roleFor(b){
   if(shovel.has(b))return 'spade'
-  if(axe.has(b)||blockCategory(b)==='木材')return 'axe'
+  if(isBed(b)||b===B.trough||axe.has(b)||blockCategory(b)==='木材')return 'axe'
   if(trim.has(b))return 'sword'
   if(glassBlock(b)||blockCategory(b)==='自然')return null
   return 'pick'

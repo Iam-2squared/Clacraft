@@ -1,6 +1,12 @@
 // Small palette-indexed sprites, independent of the terrain's cube projections.
 const sprites={
   guard:['      gg','    ggwwgg','  ggww+++ogg',' ggww++++oogg',' gww++xx++oog',' gw++xxxx+oog',' g+++xxxx+oog',' go+++xx++oog',' go+++++++oog','  go++++ooog','   goooooog','    goooog','     goog','      gg'],
+  flour:['','    ......','    .ww++.','     .gg.','    .hhho.','   .w+++++.','  .w+++++++.',' .w++ghgh+++.',' .w+++hg++++.',' .+++ghgh+++.',' .oo++h+++oo.','  .oooooo...','   ......'],
+  pie:['','','','    ......','  ..++++++..',' .+h+w+h+w++.','.+w+h+w+h+w++.','.++w+h+w+h+++.','.hhhhhhhhhhhh.',' .++++++++++.','  .oooooooo.','   ........'],
+  bowl:['','','','    +++ ++','  ++wwh+++o+',' +w+gh++o+g++','.+h+++g++wh++.','.wwwwwwwwwwww.',' .hhhhhhhhhho.',' .hggggggggo.','  .hhhhhhho.','   .oooooo.','    ......'],
+  jar:['','    ......','   .gggggg.','   .hhhhhh.','  .wwwwwwww.',' .w++++++++o.',' .w+++++++oo.',' .wwwxxxxxxo.',' .wxxo++oxxo.',' .wxxx++xxxo.',' .w++++++++o.',' .oooooooooo.','  ..........'],
+  slice:['','','  ..........',' .hggggggggh.','.hgxxxxxxxxgh.','.hxxxxxxxxxxh.',' .++++++++++.',' .w++++++++o.',' .oooooooooo.',' .gxxxxxxxxg.',' .hggggggggh.','  ..........'],
+  crisp:['','','    ......','   .w+++++.','  .ww++oh++.',' .w+oh++++++.',' .+++++gh++o.',' .++gh++++oo.',' .+++++oh++o.','  .++o+++oo.','   .oooooo.','    ......'],
   sword:['           .++','          .+w+','         .+w++','        .+w++.','       .+w++.','  oo  .+w++.','  go .+w++.','  .go+w++.','   .g+++.','    .xg.','   .ho.gg','  .ho .oog',' .ho    oo',' og',' oo'],
   pick:['  .......','  +++++++..','    ......++.','        .w+++','        .x+++.', '       oh.+.++','      oh. ..++','     oh.   .++','    oh.     .+','   oh.       .','  oh.',' gh.',' og',' o'],
   axe:['     .....','    .ww+++..','   .w+++++++.','   .++++++x+.','   .++...+x+.','    ..  oh.+.','       oh. .+.','      oh.   .','     oh.','    oh.','   oh.','  gh.','  oo'],

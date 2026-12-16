@@ -273,6 +273,7 @@ export const recipes = [
   ...expansionRecipes(B)
 ]
 export const handRecipes = [...recipes.slice(0, 3), ...seedRecipes]
+export const isBed = b => blockData[b]?.[5]==='bed'
 export const cropVisual = b => blockData[b]?.[6] === 'crop'
 export const flower = (b) => (b >= 21 && b <= 25) || cropVisual(b)
 export const wet = (b) => b === 7 || b === 31

@@ -274,6 +274,22 @@ export function makeAtlas() {
         if (b === 7 || b === 31) f = 0.93 + 0.1 * r(x >> 2, y)
         const edge = Math.min(x,y,15-x,15-y)
         const d = Math.abs(x-7.5) + Math.abs(y-7.5)
+        if(motif==='bed'){
+          if(y<5)col=x<2||x>13||y===0?'#745037':y===4?'#bbbace':'#fff7e6'
+          else if(edge===0||y===14)col='#643a2a'
+          else if(y===6||y===12||x===2||x===13)f*=1.26
+          else if((x+y)%4===0)f*=.85
+        }
+        if(motif==='trough'){
+          if(edge<2)col=edge?'#8d4e22':'#61311c'
+          else if(y<7)col=q>.5?'#f1ce5f':'#a5b94a'
+          else if(y%4===3||x===3||x===12)col='#92512a'
+          else if(x===7||x===8)col='#ffe9b2'
+        }
+        if(motif==='bale'){
+          if(y===3||y===12)col='#984130'
+          else f*=.75+.42*r(x,y>>2)
+        }
         if(motif==='ore'){
           if(r(x>>1,y>>1,98)<.76)col='#6c7884'
           else f*=y%2===0?1.15:.84
@@ -402,7 +418,7 @@ export function icon(atlas, b, size = 48) {
     side(tileFor(b,1),[1.125*d,-0.54*d,0,1.22*h,...p(x1,z1)],0.32)
   }
   if (flower(b) || tool(b) || b === B.charcoal || blockData[b]?.[6] === 'item') side(b,[2.3,0,0,2.3,2,2],0)
-  else if (b === B.slab) box(0,0,0,1,0.5,1)
+  else if (b === B.slab || blockData[b]?.[5]==='bed') box(0,0,0,1,0.5,1)
   else if (b >= B.stair && b <= B.stairSouth) {
     box(0,0,0,1,0.5,1)
     box(0.5,0.5,0,1,1,1)

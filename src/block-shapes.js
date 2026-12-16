@@ -1,7 +1,7 @@
 // Block-space AABBs: minimum XYZ then maximum XYZ. Shape IDs are append-only.
-import { solid } from './rules.js'
+import { solid, isBed } from './rules.js'
 export const SLAB=80, STAIR=81, FENCE=85
-export const isPartial = b => Number.isInteger(b) && b>=SLAB && b<=FENCE
+export const isPartial = b => Number.isInteger(b) && ((b>=SLAB && b<=FENCE) || isBed(b))
 const stair=b=>b>=81&&b<=84
 export const inventoryShape=b=>stair(b)?STAIR:b
 export function placedShape(b,yaw){
@@ -13,6 +13,7 @@ export function placedShape(b,yaw){
 
 export const UNIT=[0,0,0,1,1,1]
 const base=[0,0,0,1,.5,1]
+const mattress=[base]
 const models={
   80:[base],
   81:[base,[.5,.5,0,1,1,1]],
@@ -23,6 +24,7 @@ const models={
 const full=[UNIT],post=[.3671875,0,.3671875,.6328125,1,.6328125]
 const joins=b=>b===FENCE||(solid(b)&&!isPartial(b))
 export function shapeBoxes(w,b,x,y,z){
+  if(isBed(b))return mattress
   if (b!==FENCE) return models[b] || full
   const boxes=[post]
   for(const [dx,dz] of [[-1,0],[1,0],[0,-1],[0,1]]){

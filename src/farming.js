@@ -1,3 +1,4 @@
+import { nutrition } from './expansion.js'
 import { B, H, W, cropVisual } from './rules.js'
 
 const crops = [
@@ -21,7 +22,7 @@ export function foodHealing(id) {
     case B.radish: return 2
     case B.roastRadish: return 4
     case B.bread: return 5
-    default: return 0
+    default: return nutrition[id]||0
   }
 }
 export function eatFood(id,health,count) {

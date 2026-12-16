@@ -69,6 +69,34 @@ for(const [i,[key,name,tint,mat,hp]] of [
       {max:hp,armor:points+i,material:mat})
   }
 }
+// Keep the first 21 kiln recipes in their saved order.
+const bedding=[
+  [237,'bed','赤','#bd3c4d','feltRed'],[251,'blueBed','青','#3f6abf','feltBlue'],
+  [252,'plumBed','紫','#8548ae','feltViolet'],[253,'mintBed','青緑','#22bda0','feltTeal']
+]
+for(const [i,k,label,tint] of bedding)row(i,k,label+'のベッド','設備',tint,'bed')
+row(238,'trough','エサ箱','設備','#c98c46','trough')
+row(250,'hay','干し草の俵','農業・食料','#f2b848','bale')
+export const nutrition={}
+for(const [i,k,label,tint,art,hp] of [
+ [239,'flour','小麦粉','#f6efdb','flour',0],
+ [240,'pieMix','ベリーパイの生地','#efb4b5','pie',0],
+ [241,'pie','ベリーパイ','#df7f33','pie',8],
+ [242,'salad','彩りサラダ','#98d948','bowl',4],
+ [243,'broth','野菜スープの素','#d4b489','bowl',0],
+ [244,'soup','野菜スープ','#eb9824','bowl',7],
+ [245,'jam','木の実のジャム','#b92159','jar',4],
+ [246,'toast','ジャムトースト','#e83f69','slice',7],
+ [247,'sandwich','野菜サンド','#68b53d','slice',8],
+ [248,'crisp','小麦ビスケット','#d19d4e','crisp',3],
+ [249,'sunRoll','黄金のロールパン','#ffc520','crisp',10]
+]){
+  row(i,k,label,'農業・食料',tint,art,'item')
+  if(hp)nutrition[i]=hp
+}
+kilnExtras.push({input:239,output:248,seconds:4},{input:240,output:241,seconds:9},
+  {input:243,output:244,seconds:6},{input:24,amount:2,output:245,seconds:5})
+
 export function expansionRecipes(B){
   const list=[]
   const add=(b,n,...ingredients)=>list.push([b,n,ingredients])
@@ -109,6 +137,21 @@ export function expansionRecipes(B){
     }[g.role]
     shape(+id,rows)
   }
+  for(const [id,,,,fabric] of bedding){
+    const f=B[fabric],h=B.board
+    shape(id,[[f,f,f],[h,h,h]])
+  }
+  shape(B.trough,[[B.board,0,B.board],[B.board,B.wheat,B.board]])
+  add(B.hay,1,[B.wheat,9])
+  add(B.wheat,9,[B.hay,1])
+  add(B.berry,3,[B.leaf,1],[B.radish,1])
+  add(B.flour,2,[B.wheat,2])
+  add(B.pieMix,1,[B.flour,2],[B.jam,1])
+  add(B.salad,1,[B.radish,1],[B.leaf,1],[B.wheat,1])
+  add(B.broth,1,[B.roastRadish,1],[B.flour,1])
+  add(B.toast,1,[B.bread,1],[B.jam,1])
+  add(B.sandwich,1,[B.bread,1],[B.salad,1])
+  add(B.sunRoll,1,[B.bread,1],[B.sun,1],[B.berry,2])
   return list
 }
 // An ore bonus never replaces the original block or changes the saved mining counter.
