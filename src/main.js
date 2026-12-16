@@ -1,5 +1,5 @@
 import { World, clamp } from './world.js'
-import { View, suits } from './view.js'
+import { View } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
 import { wordmark, decorate, svg } from './art.js'
 import {
@@ -15,12 +15,12 @@ import {
   recipes,
   seedOf,
   solid,
-  validRoom,
+  SHARED_WORLD,
   wet,
   MAX_PLAYERS
 } from './rules.js'
 import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, hardness } from './player.js'
-import { Room, invitation, makeCode } from './network.js'
+import { Room } from './network.js'
 import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
 
@@ -60,7 +60,9 @@ let view,
   toastTimer,
   tipTimer,
   selectedNameTimer
-let caughtLock = false,
+let kgsMember = null,
+  signInEpoch = 0,
+  caughtLock = false,
   slow = 0,
   last = 0,
   sim = 0,
@@ -197,8 +199,8 @@ function home() {
   $('chatLog').replaceChildren()
   $('notice').classList.remove('show')
   if (location.search) history.replaceState(null, '', location.pathname)
-  view.clear()
-  if (!view.menu) view.setWorld(homeWorld, true)
+  view?.clear()
+  if (view && !view.menu) view.setWorld(homeWorld, true)
   lastRender = 0
 }
 function resume() {
@@ -219,10 +221,10 @@ function pause() {
       labelMode(game.creative) +
       '</div>' +
       '<button id="resume" class="primary">ゲームに戻る</button>' +
-      (room ? '<button id="share" data-icon="multi">ルームと招待</button>' : '') +
+      (room ? '<button id="share" data-icon="multi">参加中のプレイヤー</button>' : '') +
       '<div class="row"><button id="settings" data-icon="gear">設定</button><button id="instructions" data-icon="book">遊び方</button></div>' +
       '<button id="spawn">スタート地点へ戻る</button>' +
-      '<button id="leave" class="blue">保存してタイトルへ</button>' +
+      '<button id="leave" class="blue">保存してタイトルへ</button><button id="signOutInGame">ログアウト</button>' +
       '<p class="fine">' +
       (ok ? '自動保存済み' : '端末への保存に失敗') +
       (room ? ' ・ ルーム内の時間は進みます' : '') +
@@ -231,6 +233,7 @@ function pause() {
   )
   $('resume').onclick = resume
   $('leave').onclick = confirmLeave
+  $('signOutInGame').onclick = signOut
   $('settings').onclick = () => settings(pause)
   $('instructions').onclick = () => help(pause)
   $('spawn').onclick = () => {
@@ -317,150 +320,40 @@ function help(back) {
       '</div>' +
       '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
-      '<p>ワールドはサーバーに自動保存。同じ招待コードを知っている人が参加・編集できます。</p>' +
+      '<p>ワールドはサーバーに自動保存。KGSにログインした人が同じワールドに参加・編集できます。</p>' +
       '<button id="done" class="primary">閉じる</button>',
     back
   )
   $('done').onclick = back
 }
-function modeButtons() {
-  return (
-    '<div class="modes"><button id="creative">' +
-    item(1, 48) +
-    '<span>クリエイティブ<small>飛行・資材無制限</small></span></button>' +
-    '<button id="explore">' +
-    item(32, 48) +
-    '<span>探検<small>採掘・クラフト・体力</small></span></button></div>' +
-    '<button class="primary" id="create">ワールドを作って入る</button>'
-  )
-}
-function modes(start) {
-  let creative = true
-  const select = (c) => {
-    creative = c
-    $('creative').classList.toggle('selected', c)
-    $('explore').classList.toggle('selected', !c)
-    $('creative').setAttribute('aria-pressed', c)
-    $('explore').setAttribute('aria-pressed', !c)
-  }
-  $('creative').onclick = () => select(true)
-  $('explore').onclick = () => select(false)
-  select(true)
-  $('create').onclick = () => start(creative)
-}
-function worldMenu(code = '') {
-  const list = read('recent', []).filter((w) => w && validRoom(w.id))
-  const shared = validRoom(code)
-  const shades = ['みかん', '若草', '青', '紫', '赤', '金', '水色', '藍']
-  const colors = suits
-    .map(
-      (color, i) =>
-        '<button aria-label="服の色 ' +
-        shades[i] +
-        '" data-suit="' +
-        i +
-        '" style="--swatch:' +
-        color +
-        '"></button>'
-    )
-    .join('')
-  show(
-    'worldMenu',
-    'ワールドを選ぶ',
-    '<button class="primary" id="host">＋ 新しいワールド</button>' +
-      (shared ? '<p class="meta">招待されたワールド ・ ' + labelMode(code[0] === 'C') + '</p>' : '') +
-      '<div class="joinRow"><input id="code" placeholder="招待コード" aria-label="招待コード" autocomplete="off" autocapitalize="characters" maxlength="8" value="' +
-      esc(code) +
-      '"><button id="join" class="blue">参加</button></div>' +
-      (list.length
-        ? '<h3 class="worldSub">最近のワールド</h3><div class="saves recent">' +
-          list
-            .map(
-              (g) =>
-                '<button data-room="' +
-                esc(g.id) +
-                '"><span>' +
-                esc(g.name || g.id) +
-                '<small>' +
-                esc(g.id) + ' ・ ' + labelMode(g.id[0] === 'C') +
-                '</small></span></button>'
-            )
-            .join('') +
-          '</div>'
-        : '') +
-      '<details class="worldProfile"><summary>プレイヤー設定</summary><label class="stack">プレイヤー名<input id="nick" maxlength="14" value="' +
-      esc(opts.name) + '"></label><div class="colors" aria-label="服の色">' + colors +
-      '</div></details><p class="fine">すべてマルチ対応・最大8人。建築は自動保存されます。</p>',
-    home
-  )
-  function updateSkin() {
-    for (const el of dlg.querySelectorAll('[data-suit]')) {
-      el.setAttribute('aria-pressed', String(+el.dataset.suit === opts.skin))
-      el.onclick = () => {
-        opts.skin = +el.dataset.suit
-        write('options', opts)
-        updateSkin()
-      }
-    }
-  }
-  updateSkin()
-  function nick() {
-    opts.name = clean($('nick').value, 14) || opts.name
-    write('options', opts)
-  }
-  $('host').onclick = () => {
-    nick()
-    show(
-      'host',
-      '新しいワールド',
-      '<label class="stack">ワールド名（この端末での表示）<input id="worldName" maxlength="20" placeholder="例：風の谷"></label>' +
-      modeButtons() + '<p class="fine">作成後に友達を招待できます。</p>',
-      () => worldMenu(code)
-    )
-    modes((c) => connect(makeCode(c), true, clean($('worldName').value, 20)))
-  }
-  $('join').onclick = () => {
-    nick()
-    connect($('code').value.trim().toUpperCase(), false)
-  }
-  $('code').onkeydown = (e) => {
-    if (e.key === 'Enter') $('join').click()
-  }
-  for (const b of dlg.querySelectorAll('[data-room]'))
-    b.onclick = () => {
-      nick()
-      connect(b.dataset.room, false)
-    }
-}
-function connect(code, host, worldName = '') {
-  if (!validRoom(code)) {
-    toast('英字と数字からなる8文字のコードを入力してください')
-    return
-  }
+function connect() {
+  if (!kgsMember || joining || !view) return
+  const code = SHARED_WORLD
+  const saveId = code + ':' + kgsMember.saveKey
   joining = true
   const cancel = () => {
     room?.close()
     room = null
     joining = false
-    worldMenu(code)
+    home()
   }
   show(
     'connecting',
     '接続中',
-    '<p class="code">' + code + '</p><button id="cancel">キャンセル</button>',
+    '<p>共通ワールドに参加しています。</p><button id="cancel">キャンセル</button>',
     cancel
   )
   $('cancel').onclick = cancel
   room = new Room(code, opts.name, opts.skin, (m) => {
     if (m.t === 'hello') {
       const reconnect = !!game
-      const saved = read('save:' + code, {})
+      const saved = read('save:' + saveId, {})
       const state = {
         ...saved,
         peers: m.players.length,
-        id: code,
+        id: saveId,
         seed: seedOf(code),
-        name: worldName || saved.name || code,
+        name: '共通ワールド',
         creative: code[0] === 'C',
         changes: m.changes
       }
@@ -478,14 +371,10 @@ function connect(code, host, worldName = '') {
       if (!reconnect) save(true)
       for (const p of m.players) view.peer(p.id, p)
       room.tick(game.p, now(), true)
-      history.replaceState(null, '', '?room=' + code)
+      if (location.search) history.replaceState(null, '', location.pathname)
       if (!reconnect) {
         hide()
-        if (host) invite(resume)
-        else
-          tip(
-            mobileClass() ? 'ルームに参加しました ・ ' + code : '画面をクリックして視点を操作 ・ T チャット'
-          )
+        tip(mobileClass() ? '共通ワールドに参加しました' : '画面をクリックして視点を操作 ・ T チャット')
       } else {
         if (screen === 'inventory') inventory()
         toast('再接続しました')
@@ -493,8 +382,8 @@ function connect(code, host, worldName = '') {
     } else if (m.t === 'failed') {
       if (game) save(true)
       home()
-      worldMenu(code)
-      toast(m.reason, 4500)
+      if (m.code === 4004 || m.status === 401) setSession(null)
+      $('kgsError').textContent = m.reason
     } else if (m.t === 'lost') {
       pending.clear()
       toast('接続が切れました。再接続中…', 14000)
@@ -520,34 +409,13 @@ function roster() {
   $('count').textContent = players.length + ' / ' + MAX_PLAYERS + ' 人'
 }
 function invite(back) {
-  const code = room.code
   show(
-    'invite',
-    'ルームと招待',
-    '<p class="meta">' +
-      labelMode(game.creative) +
-      ' ・ <span id="count"></span></p><div class="fine" id="members"></div><div class="code">' +
-      code +
-      '</div>' +
-      '<button id="copy" class="blue">招待リンクをコピー</button><input aria-label="招待リンク" id="url" value="' +
-      invitation(code) +
-      '" readonly hidden>' +
-      '<p class="fine">リンクまたはコードを知っている人が参加・編集できます。</p><button class="primary" id="done">ゲームに戻る</button>',
+    'invite','共通ワールド',
+    '<p class="meta" id="count"></p><div class="fine" id="members"></div>' +
+      '<button class="primary" id="done">ゲームに戻る</button>',
     back
   )
   roster()
-  $('copy').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(invitation(code))
-      toast('リンクをコピーしました')
-    } catch {
-      if ($('url')) {
-        $('url').hidden = false
-        $('url').select()
-        toast('リンクを選択してコピーしてください')
-      }
-    }
-  }
   $('done').onclick = resume
 }
 function startGame(g) {
@@ -929,7 +797,7 @@ function hud() {
   const info =
     (room
       ? room.online
-        ? room.code + '  ' + (view.players.size + 1) + '/8'
+        ? '共通ワールド  ' + (view.players.size + 1) + '/' + MAX_PLAYERS
         : '再接続中'
       : p.flight
         ? '飛行中'
@@ -1035,9 +903,6 @@ function bind() {
     },
     true
   )
-  $('play').onclick = () => worldMenu()
-  $('help').onclick = () => help(home)
-  $('config').onclick = () => settings(home)
   $('sound').onclick = () => {
     opts.sound = !opts.sound
     updateSound()
@@ -1221,7 +1086,7 @@ function bind() {
   window.addEventListener('blur', () => {
     if (active()) pause()
   })
-  window.addEventListener('resize', () => view.resize())
+  window.addEventListener('resize', () => view?.resize())
   window.addEventListener('pagehide', () => save(true))
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -1230,15 +1095,12 @@ function bind() {
     }
   })
   canvas.addEventListener('webglcontextrestored', () => {
-    view.resize()
+    view?.resize()
     lastRender = 0
   })
 }
-async function boot() {
-  wordmark()
-  decorate()
-  updateSound()
-  bind()
+function prepareWorld() {
+  if (view) return true
   try {
     view = new View(canvas, atlas)
     view.quality = opts.quality
@@ -1247,52 +1109,82 @@ async function boot() {
     homeWorld = new World(217)
     view.setWorld(homeWorld, true)
     view.draw(0, 0)
-    $('loading').hidden = true
-    const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase()
-    if (validRoom(code)) worldMenu(code)
     requestAnimationFrame(frame)
+    return true
   } catch (err) {
+    view = null
     console.error(err)
-    $('loading').innerHTML =
-      '<span>3Dの初期化に失敗しました</span><p>WebGL 2 対応のブラウザで開いてください。</p><button id="reload">再読み込み</button>'
-    $('reload').onclick = () => location.reload()
+    $('kgsError').textContent = '3Dを表示できません。WebGL 2対応のブラウザで開いてください。'
+    return false
   }
 }
-boot()
-
- 
-// KGS identity is optional until the production integration is configured.
-const kgsButton=document.createElement('button')
-kgsButton.textContent='KGSアカウントでログイン'
-document.querySelector('#home nav').prepend(kgsButton)
-let kgsMember=null
-async function kgsRequest(action,body={}){
-  const res=await fetch('/api/identity/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-  const data=await res.json()
-  if(!res.ok)throw Error(data.error||'認証できませんでした')
+async function kgsRequest(action, body = {}) {
+  const res = await fetch('/api/identity/' + action, {
+    method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  })
+  const data = await res.json()
+  if (!res.ok) throw Object.assign(new Error(data.error || '認証できませんでした'), {status:res.status})
   return data
 }
-function kgsUpdate(member){
-  kgsMember=member
-  kgsButton.textContent=member?'KGS: '+member.name+'（ログアウト）':'KGSアカウントでログイン'
-  if(member)opts.name=clean(member.name,14)||'KGSプレイヤー'
+function setSession(member) {
+  kgsMember = member
+  $('kgsForm').hidden = !!member
+  $('signedIn').hidden = !member
+  $('memberName').textContent = member?.name || ''
+  if (member) opts.name = clean(member.name, 14) || 'KGSプレイヤー'
 }
-kgsButton.onclick=()=>{
-  if(kgsMember){
-    kgsRequest('logout').then(()=>kgsUpdate(null)).catch(e=>toast(e.message))
-    return
-  }
-  show('kgsLogin','KGSログイン','<form id="kgsForm"><label>期生<select id="kgsCohort"><option value="202511">11期</option><option value="202612">12期</option></select></label><label>出席番号<input id="kgsNumber" inputmode="numeric" required pattern="[0-9]{1,2}"></label><label>本人用PIN<input id="kgsPin" type="password" inputmode="numeric" required pattern="[0-9]{4}" maxlength="4"></label><button class="primary" type="submit">ログイン</button><p id="kgsError" role="status"></p></form>',hide)
-  $('kgsForm').onsubmit=async e=>{
+function enterShared() {
+  if (!kgsMember || room || joining) return
+  $('kgsError').textContent = ''
+  if (prepareWorld()) connect()
+}
+async function signOut() {
+  ++signInEpoch
+  if (game) save(true)
+  home()
+  setSession(null)
+  $('kgsSubmit').disabled = true
+  $('kgsError').textContent = ''
+  try { await kgsRequest('logout') }
+  catch (e) { $('kgsError').textContent = e.message }
+  finally { $('kgsSubmit').disabled = false }
+}
+function attemptKey() {
+  const key = 'clacraft-kgs:attempt'
+  let id
+  try { id = sessionStorage.getItem(key) } catch {}
+  if (/^[A-Za-z0-9_-]{43}$/.test(id || '')) return id
+  id = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+  try { sessionStorage.setItem(key,id) } catch {}
+  return id
+}
+function boot() {
+  wordmark()
+  decorate()
+  updateSound()
+  bind()
+  $('enterShared').onclick = enterShared
+  $('signOut').onclick = signOut
+  $('kgsForm').onsubmit = async e => {
     e.preventDefault()
-    const form=e.currentTarget,button=form.querySelector('button'),error=$('kgsError')
-    button.disabled=true
-    const attemptId=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')
-    const body={cohortCode:$('kgsCohort').value,attendanceNumber:$('kgsNumber').value,accountPin:$('kgsPin').value,attemptId}
-    $('kgsPin').value=''
-    try {const data=await kgsRequest('login',body);kgsUpdate(data.member);if(form.isConnected)hide()} catch(e){error.textContent=e.message} finally{button.disabled=false}
+    const epoch = ++signInEpoch, submit = $('kgsSubmit'), pin = $('kgsPin')
+    submit.disabled = true
+    $('kgsError').textContent = ''
+    const body = {cohortCode:$('kgsCohort').value,attendanceNumber:$('kgsNumber').value,accountPin:pin.value,attemptId:attemptKey()}
+    pin.value = ''
+    try {
+      const {member} = await kgsRequest('login', body)
+      if (epoch === signInEpoch) { setSession(member); enterShared() }
+    } catch (error) {
+      if (epoch === signInEpoch) $('kgsError').textContent = error.message
+    } finally { submit.disabled = false }
   }
+  const epoch = signInEpoch
+  kgsRequest('verify').then(({member}) => {
+    if (epoch === signInEpoch) { setSession(member); enterShared() }
+  }).catch(() => {})
 }
-kgsRequest('verify').then(data=>kgsUpdate(data.member)).catch(()=>{})
+boot()
 for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener(type,e=>{if(e.cancelable)e.preventDefault()},{passive:false})
 document.addEventListener('dblclick',e=>{if(!e.target.closest('input,textarea,select'))e.preventDefault()},{passive:false})

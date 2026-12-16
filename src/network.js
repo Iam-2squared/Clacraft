@@ -30,7 +30,7 @@ export class Room {
     const socket = (this.socket = new WebSocket(this.url))
     const timer = setTimeout(() => {
       if (!this.online) socket.close()
-    }, 12000)
+    }, 20000)
     socket.onmessage = (e) => {
       if (this.stopped || socket !== this.socket) return
       const m = JSON.parse(e.data)
@@ -49,15 +49,16 @@ export class Room {
       clearTimeout(timer)
       if (this.stopped || socket !== this.socket) return
       this.online = false
-      if (e.code === 4001 || e.code === 4002 || this.attempts >= 4 || !this.id) {
+      if (e.code === 4001 || e.code === 4002 || e.code === 4004 || this.attempts >= 4 || !this.id) {
         this.dispatch({
           t: 'failed',
+          code: e.code,
           reason:
             e.code === 4001
               ? 'ルームは満員です。'
               : e.code === 4002
                 ? '接続情報を確認してください。'
-                : 'サーバーに接続できませんでした。'
+                : e.code === 4004 ? 'ログインの期限が切れました。' : '接続できませんでした。ログイン状態を確認してください。'
         })
         return
       }

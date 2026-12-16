@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { join, receive, leave, initialize, snapshot } from '../server/room.js'
-import { key, coords, validRoom } from '../src/rules.js'
+import { key, coords, validRoom, MAX_PLAYERS } from '../src/rules.js'
 function room() {
   const db = new DatabaseSync(':memory:'),
     sql = (q, ...args) => db.prepare(q).all(...args)
@@ -68,7 +68,7 @@ test('room limit, bounds, distance and invalid payloads', () => {
   a.emit({ t: 'edit', i: 1, b: 1, old: 3 })
   assert.equal(a.closed, 4002)
   assert.deepEqual(snapshot(sql), [])
-  for (let i = 1; i < 8; i++) add('user')
+  for (let i = 1; i < MAX_PLAYERS; i++) add('user')
   assert.equal(add('extra').closed, 4001)
 })
 test('each room has a separate ledger, chat and presence', () => {

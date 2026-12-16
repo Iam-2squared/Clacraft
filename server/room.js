@@ -20,7 +20,7 @@ const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos })
 function broadcast(peers, msg, except) {
   for (const peer of peers) if (peer !== except) send(peer, msg)
 }
-export function join(ws, peers, sql, url) {
+export function join(ws, peers, sql, url, expiresAt) {
   const others = [...peers].filter((p) => p !== ws && p.readyState === 1)
   if (others.length >= MAX_PLAYERS) {
     ws.close(4001, 'full')
@@ -31,6 +31,7 @@ export function join(ws, peers, sql, url) {
     name: clean(url.searchParams.get('name'), 14) || '旅人',
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
+    expiresAt,
     at: Date.now(),
     budget: 40,
     chat: 0,

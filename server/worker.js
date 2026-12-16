@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { validRoom } from '../src/rules.js'
+import { SHARED_WORLD } from '../src/rules.js'
 import { initialize, join, leave, receive } from './room.js'
 
 export class Valley extends DurableObject {
@@ -9,12 +9,20 @@ export class Valley extends DurableObject {
     initialize(this.sql)
   }
   fetch(request) {
+    const expiresAt = Number(request.headers.get('X-Clacraft-Expires'))
+    const u = new URL(request.url)
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now() || u.searchParams.get('room') !== SHARED_WORLD)
+      return new Response('Sign-in required', { status: 401 })
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    join(server, this.ctx.getWebSockets(), this.sql, new URL(request.url))
+    join(server, this.ctx.getWebSockets(), this.sql, u, expiresAt)
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, message) {
+    if ((ws.deserializeAttachment()?.expiresAt ?? 0) <= Date.now()) {
+      ws.close(4004, 'sign-in expired')
+      return
+    }
     receive(ws, message, this.ctx.getWebSockets(), this.sql)
   }
   webSocketClose(ws, code, reason) {
@@ -48,15 +56,32 @@ async function limitedJson(request) {
   } catch {return null}
 }
 
+const sessionCookie = request => request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-clacraft=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
+async function lookupKgs(env, action, body) {
+  const origin = new URL(env.KGS_ORIGIN)
+  if (origin.protocol !== 'https:' || !env.KGS_CLACRAFT_INTEGRATION_SECRET) throw new Error('KGS unavailable')
+  const relay = new Request(new URL('/api/integrations/clacraft/' + action, origin), {
+    method:'POST', redirect:'manual', headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET}, body:JSON.stringify(body)
+  })
+  return env.KGS_AUTH ? env.KGS_AUTH.fetch(relay) : fetch(relay)
+}
+function kgsMember(data) {
+  const expiresAt = Date.parse(data?.expiresAt)
+  if (!/^[0-9a-f]{64}$/.test(data?.member?.id || '') || typeof data?.member?.name !== 'string' || expiresAt <= Date.now() || !Number.isFinite(expiresAt)) return null
+  return { name:data.member.name, saveKey:data.member.id.slice(0,32), expiresAt }
+}
 async function identity(request, env, action) {
   const u = new URL(request.url)
   const headers = {'Cache-Control':'no-store'}
   const reply = (body,status=200,extra={}) => Response.json(body,{status,headers:{...headers,...extra}})
   if(request.method !== 'POST' || request.headers.get('Origin') !== u.origin) return reply({error:'Forbidden'},403)
   if(!env.KGS_CLACRAFT_INTEGRATION_SECRET || !env.KGS_ORIGIN) return reply({error:'認証連携の設定待ち'},503)
-  const origin = new URL(env.KGS_ORIGIN)
-  if(origin.protocol !== 'https:') return reply({error:'認証設定エラー'},503)
-  const token = request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-clacraft=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1]
+  const token = sessionCookie(request)
+  const cookie='; Path=/; Secure; HttpOnly; SameSite=Strict'
+  if (action === 'logout') {
+    if (token) try { await lookupKgs(env, 'logout', {token}) } catch {}
+    return reply({ok:true},200,{'Set-Cookie':'__Host-clacraft='+cookie+'; Max-Age=0'})
+  }
   let body
   if(action==='login'){
     if(!request.headers.get('Content-Type')?.startsWith('application/json')) return reply({error:'Invalid input'},400)
@@ -68,31 +93,42 @@ async function identity(request, env, action) {
     body={token}
   }
   try {
-    const relay=new Request(new URL('/api/integrations/clacraft/'+action,origin),{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.KGS_CLACRAFT_INTEGRATION_SECRET},body:JSON.stringify(body)})
-    const upstream=env.KGS_AUTH ? await env.KGS_AUTH.fetch(relay) : await fetch(relay)
+    const upstream = await lookupKgs(env, action, body)
     if(!upstream.ok) return reply({error:upstream.status===429?'試行回数の上限です':'認証できませんでした'},upstream.status===429?429:upstream.status===401?401:upstream.status===400?400:503)
-    const data=await upstream.json()
-    const cookie='; Path=/; Secure; HttpOnly; SameSite=Strict'
-    if(action==='logout') return reply({ok:true},200,{'Set-Cookie':'__Host-clacraft='+cookie+'; Max-Age=0'})
-    if(!data.member || typeof data.member.id!=='string' || typeof data.member.name!=='string') return reply({error:'認証応答エラー'},502)
+    const data = await upstream.json()
+    const member = kgsMember(data)
+    if(!member) return reply({error:'認証応答エラー'},502)
     if(action==='login' && !/^[A-Za-z0-9_-]{43}$/.test(data.token)) return reply({error:'認証応答エラー'},502)
-    return reply({member:{name:data.member.name}},200,action==='login'?{'Set-Cookie':'__Host-clacraft='+data.token+cookie+'; Max-Age=604800'}:{})
+    return reply({member:{name:member.name,saveKey:member.saveKey}},200,action==='login'?{'Set-Cookie':'__Host-clacraft='+data.token+cookie+'; Max-Age=604800'}:{})
   } catch {return reply({error:'認証サービスに接続できません'},503)}
 }
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const u = new URL(request.url)
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.0', rooms: !!env.VALLEYS })
+      return Response.json({ game: 'Clacraft', version: '1.0.2', rooms: !!env.VALLEYS })
     if (u.pathname !== '/api/room') return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('WebSocket required', { status: 426 })
-    const code = u.searchParams.get('room')
-    if (!validRoom(code) || request.headers.get('Origin') !== u.origin)
-      return new Response('Invalid room or origin', { status: 403 })
-    return env.VALLEYS.getByName('valley1:' + code).fetch(request)
+    if (request.headers.get('Origin') !== u.origin) return new Response('Invalid origin', { status: 403 })
+    const token = sessionCookie(request)
+    if (!token) return new Response('Sign-in required', {status:401})
+    let member
+    try {
+      const check = await lookupKgs(env,'verify',{token})
+      if (!check.ok) return new Response(check.status===401?'Sign-in required':'KGS unavailable',{status:check.status===401?401:503})
+      member = kgsMember(await check.json())
+      if (!member) return new Response('Sign-in required',{status:401})
+    } catch {
+      return new Response('KGS unavailable',{status:503})
+    }
+    // Ignore all room and username values supplied by the client.
+    const shared = new URL(u)
+    shared.search = new URLSearchParams({room:SHARED_WORLD,name:member.name,skin:String(Number(u.searchParams.get('skin'))&7)})
+    const hop = new Request(shared,{headers:{Upgrade:'websocket','X-Clacraft-Expires':String(member.expiresAt)}})
+    return env.VALLEYS.getByName('shared-world:v1').fetch(hop)
   }
 }

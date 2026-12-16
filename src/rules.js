@@ -4,7 +4,7 @@ export const R = 112,
   H = 80,
   SEA = 19,
   CHUNK = 16,
-  MAX_PLAYERS = 8
+  MAX_PLAYERS = 24
 export const B = Object.freeze({
   air: 0,
   grass: 1,
@@ -191,3 +191,5 @@ export function seedOf(str) {
 export function canCraft(bag, recipe) {
   return recipe[2].every(([id, n]) => (bag[id] || 0) >= n)
 }
+
+export const SHARED_WORLD = 'SCLAWLD2'
