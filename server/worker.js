@@ -130,7 +130,7 @@ export default {
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.6', rooms: !!env.VALLEYS })
+      return Response.json({ game: 'Clacraft', version: '1.0.7', rooms: !!env.VALLEYS })
     if (u.pathname !== '/api/room') return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return new Response('WebSocket required', { status: 426 })

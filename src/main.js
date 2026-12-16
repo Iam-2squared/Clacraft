@@ -26,6 +26,7 @@ import {
 } from './rules.js'
 import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, hardness } from './player.js'
 import { Room } from './network.js'
+import { bindTouchUi } from './touch-ui.js'
 import { read, write, saveGame } from './storage.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
@@ -201,6 +202,7 @@ function home() {
   $('tip').textContent = ''
   $('hud').hidden = true
   $('labels').hidden = true
+  $('chat').querySelector('input').blur()
   $('chat').hidden = true
   $('chatLog').replaceChildren()
   $('notice').classList.remove('show')
@@ -1121,7 +1123,6 @@ function bind() {
     document.body.classList.toggle('locked', locked)
     if (!locked && active() && !mobileClass()) pause()
   })
-  canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onwheel = (e) => {
     if (active()) {
       e.preventDefault()
@@ -1229,7 +1230,6 @@ function bind() {
     el.onlostpointercapture = () => {
       controls[kind] = false
     }
-    el.oncontextmenu = (e) => e.preventDefault()
   }
   $('station').onclick = () => {
     if (!active()) return
@@ -1348,6 +1348,7 @@ function boot() {
     if (epoch === signInEpoch) { setSession(member) }
   }).catch(() => {})
 }
+bindTouchUi(document)
 boot()
 for(const type of ['gesturestart','gesturechange','gestureend'])document.addEventListener(type,e=>{if(e.cancelable)e.preventDefault()},{passive:false})
 document.addEventListener('dblclick',e=>{if(!e.target.closest('input,textarea,select'))e.preventDefault()},{passive:false})
