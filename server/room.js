@@ -116,8 +116,8 @@ export function receive(ws, data, peers, sql, options = {}) {
       p.pos = a
       broadcast(peers, { t: 'move', id: p.id, pos: a }, ws)
     }
-  } else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===5){
-    p.gear=appearance(null,m.items,m.items[4])
+  } else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
+    p.gear=appearance(null,m.items,m.items[5])
     broadcast(peers,{t:'gear',id:p.id,items:p.gear},ws)
   } else if (m?.t === 'farm' && isFarmWorld(options)) {
     const r = farmAction(sql,p,m,options,time)

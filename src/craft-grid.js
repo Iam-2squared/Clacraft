@@ -91,3 +91,23 @@ export function inventoryPortrait(color, gear='',worn=[]) {
     '<path fill="#ffce94" d="M20 16h20v14H20z"/><path fill="#25283a" d="M23 21h3v5h-3zM34 21h3v5h-3z"/>'+
     '<path fill="#ffbe42" d="M14 6h32v7H14z"/><path fill="#fff095" d="M14 6h32v2H14z"/>'+armor+'</svg>'+gear+'</div>'
 }
+
+// The five outlines are touch targets, independent of the 36 storage slots.
+const parts=['頭','胴','脚','足','盾']
+const outlines=[
+ 'M3 12V6H5V4H11V6H13V12H10V9H6V12Z',
+ 'M6 3L7 5H9L10 3L14 5V9H12V14H4V9H2V5Z',
+ 'M4 3H12V14H9V8H7V14H4Z',
+ 'M4 4H7V13H2V10H4ZM9 4H12V10H14V13H9Z',
+ 'M3 4L8 2L13 4V10L8 14L3 10Z'
+]
+export function equipmentPanel(portrait, pieces, selected, draw, label){
+  const button=(s,i)=>{
+    const text=parts[i]+'の装備枠　'+(s?label(s)+'　外す':'空')
+    const art=s?draw(s):'<svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" d="'+outlines[i]+'"/></svg>'
+    return '<button type="button" class="stock-cell armor-slot'+(selected===i?' compatible':'')+
+      '" data-armor="'+i+'" aria-label="'+esc(text)+'" title="'+esc(text)+'">'+art+'</button>'
+  }
+  return '<section class="equipment-panel" aria-label="装備"><div class="armor-column">'+
+    pieces.slice(0,4).map(button).join('')+'</div>'+portrait+button(pieces[4],4)+'</section>'
+}

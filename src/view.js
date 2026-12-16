@@ -300,13 +300,17 @@ export class View {
     entity.getObjectByName('equipment')?.removeFromParent()
     const g=new T.Group()
     g.name='equipment';entity.add(g)
-    const [head,body,legs,feet,hand]=ids.map(i=>gearSpecs[i])
+    const [head,body,legs,feet,guard,hand]=ids.map(i=>gearSpecs[i])
     if(head)part(g,0,1.73,-.05,.71,.21,.73,head.color)
     if(body)part(g,0,.96,0,.625,.48,.39,body.color)
     for(const side of [-1,1]){
       if(body)part(g,.37*side,1.13,0,.224,.22,.32,body.color)
       if(legs)part(g,.15*side,.51,0,.27,.33,.33,legs.color)
       if(feet)part(g,.15*side,.11,-.014,.28,.215,.39,feet.color)
+    }
+    if(guard){
+      part(g,.51,.87,-.26,.48,.59,.09,guard.color)
+      part(g,.51,.87,-.32,.18,.18,.04,'#ffe49a')
     }
     if(hand){
       const held=new T.Group();g.add(held)

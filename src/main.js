@@ -1,4 +1,4 @@
-import { toggleArmor, gearSummary, spec, appearance, armorParts, miningTool, absorb, life, wearOne } from './equipment.js'
+import { equipArmor, removeArmor, armorIndex, gearSummary, spec, appearance, armorParts, miningTool, absorb, life, wearOne } from './equipment.js'
 import { World, clamp } from './world.js'
 import { View, suits } from './view.js'
 import { icon, makeAtlas, tint } from './tiles.js'
@@ -35,7 +35,7 @@ import { canStoreChest, chestDistance, chestExtract, chestPut, emptyChest, maxCh
 import { crateAccepts, crateMove, crateSlots, restoreCrate } from './crate.js'
 import { inventoryShape, placedShape } from './block-shapes.js'
 import { read, write, saveGame } from './storage.js'
-import { gridRecipes,applyGridDebit,recipeDiagram,gridMarkup,inventoryPortrait } from './craft-grid.js'
+import { gridRecipes,applyGridDebit,recipeDiagram,gridMarkup,inventoryPortrait,equipmentPanel } from './craft-grid.js'
 import { QUICK_SLOTS, SLOT_COUNT, restoreSlots, stockTotals, stockBelt, stackLimit, addStock, takeStock, moveStock, quickStock, pullOverflow } from './item-slots.js'
 import { audio, sound, unlock } from './audio.js'
 import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
@@ -95,7 +95,7 @@ function durability(cell){
   const g=spec(cell?.b)
   if(!g)return ''
   const ratio=life(cell)/g.max
-  return '<i class="wear" style="--dur:'+Math.round(ratio*100)+'%;--hue:'+Math.round(ratio*117)+'"></i>'+(cell.worn?'<i class="wear-check">✓</i>':'')
+  return '<i class="wear" style="--dur:'+Math.round(ratio*100)+'%;--hue:'+Math.round(ratio*117)+'"></i>'
 }
 function chargeWear(key,accepted){
   const tool=pendingWear.get(key)
@@ -390,7 +390,7 @@ function help(back) {
       (game?.one ? '<p><strong>ワンブロック</strong>　自分の目の前のブロックを掘ると、次の資材に変わります。採掘回数に応じて新しい資材が出ます。木の板や石で足場を広げて、近くの人の足場と橋でつなげます。落ちても持ち物はなくなりません。</p>'
         : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
-      '<p><strong>装備</strong>　つるはし・斧・シャベルは採取する素材に合わせて自動で使います。防具は持ち物から選び「装備」。剣は手に持って使います。緑のゲージは残り耐久です。</p>'+
+      '<p><strong>装備</strong>　道具はホットバーで選んで手に持ったときだけ有効。石にはつるはし、木には斧、土にはシャベル。防具を選んで光る枠に入れ、外すときは装備枠をタップ。盾はキャラの右下。緑のゲージは残り耐久です。</p>'+
       '<p><strong>農業</strong>　草地から小麦の種、土と草地からラディッシュの種を作れます。種を選び、土に照準を合わせて右クリックか「＋」。育ったら「収穫」。かまどで小麦3個をパンにできます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
       '<p>ワールドはサーバーに自動保存。KGSにログインした人が、それぞれのワールドをみんなで共有します。</p>' +
@@ -606,7 +606,7 @@ function startGame(g) {
     bag,
     belt,
     stock,
-    creativeArmor:appearance(null,g.creativeArmor,0).slice(0,4),
+    creativeArmor:appearance(null,g.creativeArmor,0).slice(0,armorParts.length),
     furnace: restoreFurnace(g.furnace),
     stash: restoreCrate(g.stash),
     chests: restoreChests(g.chests),
@@ -684,6 +684,7 @@ function renderBelt(announce = false) {
 }
 function choose(slot) {
   if (!game) return
+  if(game.slot!==(slot+9)%9)controls.progress=0
   game.slot = (slot + 9) % 9
   sound('select')
   changed = true
@@ -722,10 +723,13 @@ function slotInventory(station,ui){
   const atBench=Number.isInteger(station)&&game.world.blocks[station]===B.workbench
   const size=atBench?3:2, list=atBench?recipes:handRecipes
   ui??={picked:null,half:false,cells:Array(size*size).fill(null),choice:0}
-  const creative=game.creative&&atBench
+  const creative=game.creative
   if(creative&&!ui.sample){
     const sample=[B.log,B.board,B.stone,B.soil,B.sand,B.copper,B.crystal,B.brick,B.window,B.sandstone,B.basalt,B.terracotta,...game.belt.filter(Boolean)]
-    ui.sample=restoreSlots({bag:Object.fromEntries(sample.map(b=>[b,64])),belt:game.belt})
+    const gearList=names.flatMap((_,b)=>spec(b)?.armor&&!game.creativeArmor.includes(b)?[b]:[])
+    const ids=atBench?sample:[...game.belt.filter(Boolean),...gearList]
+    ui.sample=restoreSlots({bag:Object.fromEntries(ids.map(b=>[b,stackLimit(b)])),belt:game.belt})
+    ui.sample.armor=game.creativeArmor.map(b=>b?{b,n:1}:null)
   }
   const stock=game.stock||ui.sample
   if(!stock)return
@@ -758,8 +762,11 @@ function slotInventory(station,ui){
   ui.choice=make.length?ui.choice%make.length:0
   const match=make[ui.choice], picked=ui.picked!==null?stock.slots[ui.picked]:null
   const worn=appearance(stock,game.creativeArmor,chosen())
-  const gear=spec(picked?.b)&&!spec(picked.b).armor?picked.b:worn[4]||miningTool(stock,game.slot,B.stone)?.b
-  const outfit=spec(picked?.b)?.armor&&!creative
+  const gear=worn[armorParts.length]
+  const part=armorIndex(picked), outfit=part>=0
+  const avatar=inventoryPortrait(suits[opts.skin],gear?item(gear,34):'',worn)
+  const panel=equipmentPanel(avatar,stock.armor,part,
+    s=>item(s.b,34)+durability(s),s=>infoText(s.b)+' '+gearSummary(s))
   const detail=gearSummary(picked||stock.slots[game.slot])
 
   const label=detail?infoText(picked?.b||chosen())+' '+detail:picked?infoText(picked.b)+' ×'+picked.n : chosen()?infoText(chosen()):'枠を選ぶ'
@@ -784,20 +791,26 @@ function slotInventory(station,ui){
     '<button type="button" id="stockDrawerBack">戻る</button></div>'+
     (preview?previewMarkup:'<div class="stock-recipe-list"></div>'+pager)+'</aside>':''
   show('inventory',atBench?'作業台':'持ち物',
-    '<section class="stock-board"'+(drawer?' inert':'')+'><div class="inventory-top">'+inventoryPortrait(suits[opts.skin],gear?item(gear,34):'',worn)+
+    '<section class="stock-board"'+(drawer?' inert':'')+'><div class="inventory-top">'+panel+
     gridMarkup({cells:ui.cells,size,options:make,choice:ui.choice,draw:item,names})+'</div>'+
     '<div class="stock-grid" role="group" aria-label="持ち物">'+stockMarkup(QUICK_SLOTS,SLOT_COUNT)+'</div>'+
     '<div class="stock-grid stock-hotbar" role="group" aria-label="手持ち">'+stockMarkup(0,QUICK_SLOTS)+'</div>'+
     '<div class="stock-actions"><output aria-live="polite">'+esc(label)+'</output>'+
     (overflow.length?'<button type="button" id="openStockQueue" aria-label="受け取り待ち">待ち '+overflow.length+'</button>':'')+
-    (outfit?'<button type="button" class="blue" id="wearArmor">'+(picked.worn?'外す':'装備')+'</button>':'')+
+    (outfit?'<button type="button" class="blue" id="wearArmor">装備</button>':'')+
     '<button type="button" id="splitStack" aria-pressed="'+ui.half+'" '+(picked?.n>1?'':'disabled')+'>半分</button>'+
     '<button type="button" class="primary" id="done">閉じる</button></div></section>'+drawerMarkup,resume)
   dlg.classList.add('slotInventory')
   if(atBench)dlg.classList.add('atBench')
   $('done').onclick=resume
   const update=(changedSlots, target)=>{
-    if(changedSlots){if(creative)game.belt=stockBelt(stock);else syncStock();renderBelt();save(true)}
+    if(changedSlots){
+      if(creative){
+        game.belt=stockBelt(stock)
+        game.creativeArmor=stock.armor.map(piece=>piece?.b||0)
+      }else syncStock()
+      renderBelt();save(true)
+    }
     slotInventory(station,ui)
     if(target)dlg.querySelector(target)?.focus({preventScroll:true})
   }
@@ -814,9 +827,21 @@ function slotInventory(station,ui){
   const select=(i,half=false)=>{
     ui.picked=i;ui.half=half
   }
-  if($('wearArmor'))$('wearArmor').onclick=()=>{
-    if(toggleArmor(stock,ui.picked))update(true)
+  const hint=text=>{dlg.querySelector('.stock-actions output').textContent=text}
+  const changeArmor=(i)=>{
+    if(ui.picked!==null){
+      if(!equipArmor(stock,ui.picked,i)){hint('光る枠を選んでください');return}
+      select(null)
+    }else{
+      if(!stock.armor[i]){hint('防具を選んで光る枠へ');return}
+      if(!removeArmor(stock,i)){hint('空きなし・交換は可能です');return}
+    }
+    sound('select')
+    trimStaging()
+    update(true)
   }
+  for(const el of dlg.querySelectorAll('[data-armor]'))el.onclick=()=>changeArmor(+el.dataset.armor)
+  if($('wearArmor'))$('wearArmor').onclick=()=>changeArmor(part)
   $('splitStack').onclick=()=>{ui.half=!ui.half;update(false,'#splitStack')}
   for(const el of dlg.querySelectorAll('[data-stock-index]')){
     const i=+el.dataset.stockIndex
@@ -827,6 +852,8 @@ function slotInventory(station,ui){
     el.onclick=e=>{
       const focus=e.detail===0?'[data-stock-index="'+i+'"]':null
       if(e.shiftKey&&stock.slots[i]){
+        const dest=armorIndex(stock.slots[i])
+        if(dest>=0){select(i);changeArmor(dest);return}
         const moved=quickStock(stock,i);select(null);update(!!moved,focus);return
       }
       if(ui.picked===i){select(null);update(false,focus);return}
@@ -932,7 +959,7 @@ function inventory(tab = 'bag', station = null, filters = {}) {
   const list = atBench ? recipes : handRecipes
   const blocks=names.flatMap((name,b)=>name&&storableItem(b)&&inventoryShape(b)===b&&(creative||bag[b]>0)?[b]:[])
   const category = tab === 'bag' ? '建材・持ち物' : '作るもの・材料'
-  const tools = '<div class="catalog-toolbar"><input id="catalogQuery" type="search" maxlength="48" aria-label="' + category +
+  const tools = '<div class="catalog-toolbar">'+(creative?'<button type="button" id="creativeGear">装備</button>':'')+'<input id="catalogQuery" type="search" maxlength="48" aria-label="' + category +
     'を検索" placeholder="' + category + 'を検索" autocomplete="off" enterkeyhint="search">' +
     '<select id="catalogCategory" aria-label="分類"><option value="">すべて</option>' +
     blockCategories.map(name=>'<option>'+name+'</option>').join('') + '</select>' +
@@ -962,12 +989,6 @@ function inventory(tab = 'bag', station = null, filters = {}) {
               .join('') +
             '</div>'
           : '<p class="empty">持ち物は空です。<br>木や石に照準を合わせて掘ってみよう。</p>') +
-        (!creative && (bag[32] || bag[33])
-          ? '<div class="tools">' +
-            item(bag[33] ? 33 : 32, 28) +
-            names[bag[33] ? 33 : 32] +
-            ' を自動装備中</div>'
-          : '') +
         (!creative && bag[B.charcoal] ? '<div class="tools">' + item(B.charcoal, 28) + '木炭 ×' + bag[B.charcoal] + '（燃料）</div>' : '')
       : '<div class="crafts">' +
         list
@@ -1024,6 +1045,7 @@ function inventory(tab = 'bag', station = null, filters = {}) {
     resume
   )
   $('done').onclick = resume
+  if ($('creativeGear')) $('creativeGear').onclick=()=>slotInventory(null)
   if ($('stockBack')) $('stockBack').onclick=()=>inventory('bag',station)
   const query = $('catalogQuery'), kind = $('catalogCategory'), ready = $('readyRecipes')
   query.value = filters.query || ''
@@ -1483,7 +1505,7 @@ function actions(t, dt) {
   } else if (c.mine && hit && t >= c.next && hit.b !== 20 && !pending.has(hit.i)) {
     if (!c.progress) swing()
     const gear=miningTool(game.stock,game.slot,hit.b)
-    c.progress += game.creative ? 1 : dt / Math.max(.065,hardness(hit.b, {})*(gear?.factor||1))
+    c.progress += game.creative ? 1 : dt / Math.max(.065,hardness(hit.b)*(gear?.factor||1))
     if (c.progress >= 1) {
       edit(hit.i, 0)
       if (c.single != null) c.mine = false

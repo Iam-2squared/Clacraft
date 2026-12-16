@@ -112,3 +112,12 @@ test('stations and new building blocks can be placed, broadcast, and removed by 
     assert.equal(new Map(snapshot(sql)).get(i), 0)
   }
 })
+test('equipped pieces and selected tool reach the next player and late joiners',()=>{
+ const {add}=room(), a=add('A'), b=add('B')
+ a.emit({t:'gear',items:[B.ironHead,B.starSword,0,B.clothFeet,B.starGuard,B.ironPick]})
+ const valid=[B.ironHead,0,0,B.clothFeet,B.starGuard,B.ironPick]
+ assert.deepEqual(b.log.at(-1).items,valid)
+ assert.deepEqual(add('C').log[0].players[0].gear,valid)
+ a.emit({t:'gear',items:[0,0,0,0,0,B.ironHead]})
+ assert.deepEqual(b.log.at(-1).items,[0,0,0,0,0,0])
+})

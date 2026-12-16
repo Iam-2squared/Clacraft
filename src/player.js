@@ -192,11 +192,11 @@ export function trace(world, p, liquid = false, reach = 6.7) {
   }
   return null
 }
-export function hardness(b, bag) {
+export function hardness(b) {
   if (isPartial(b)) return 0.47
   if (flower(b)) return 0.08
   if ([5, 15, 19, 30, 10].includes(b)) return 0.17
   if ([1, 2, 6, 14, 26].includes(b)) return 0.3
   if ([4, 8].includes(b)) return 0.52
-  return (b === 13 ? 1.9 : b === 12 ? 1.45 : 0.86) * (bag[33] ? 0.17 : bag[32] ? 0.43 : 1)
+  return (b === 13 ? 1.9 : b === 12 ? 1.45 : 0.86)
 }

@@ -1,4 +1,4 @@
-import { retainedWear, spec } from './equipment.js'
+import { retainedWear, armorIndex, armorParts } from './equipment.js'
 import { tool } from './rules.js'
 
 export const QUICK_SLOTS = 9
@@ -8,7 +8,7 @@ const validB = b => Number.isSafeInteger(b) && b > 0 && b <= 255
 const validN = n => Number.isSafeInteger(n) && n > 0
 const validSlot = i => Number.isInteger(i) && i >= 0 && i < SLOT_COUNT
 export const stackLimit = b => tool(b) ? 1 : 64
-const blank = () => ({version:1,slots:Array(SLOT_COUNT).fill(null),overflow:{}})
+const blank = () => ({version:1,slots:Array(SLOT_COUNT).fill(null),armor:armorParts.map(()=>null),overflow:{}})
 const order = Array.from({length:SLOT_COUNT},(_,i)=>i)
 const normalized = (id,n) => validB(id) && validN(n)
 function overflow(stock,b,n) { if(n>0) stock.overflow[b]=(stock.overflow[b]||0)+n }
@@ -91,7 +91,7 @@ export function transfer(source,from,target,to,count=Infinity){
   const n=Math.min(wanted,stackLimit(a.b)-(b?.n||0))
   if(!n)return 0
   if(b)b.n+=n
-  else target[to]={b:a.b,n,...retainedWear(a,true)}
+  else target[to]={b:a.b,n,...retainedWear(a)}
   a.n-=n
   if(!a.n)source[from]=null
   return n
@@ -113,14 +113,18 @@ export function quickStock(stock,from){
 export function restoreSlots(data={}){
   const stock=blank()
   if(data.stock?.version===1&&Array.isArray(data.stock.slots)){
-    const worn=new Set()
+    for(let i=0;i<armorParts.length;i++){
+      const piece=data.stock.armor?.[i]
+      if(piece?.n===1&&armorIndex(piece)===i)stock.armor[i]={b:piece.b,n:1,...retainedWear(piece)}
+    }
     for(const [i,s] of data.stock.slots.entries()){
       if(!s||!normalized(s.b,s.n))continue
       if(i>=SLOT_COUNT){overflow(stock,s.b,s.n);continue}
       const n=Math.min(s.n,stackLimit(s.b))
-      const part=spec(s.b)?.role
-      stock.slots[i]={b:s.b,n,...retainedWear(s,!worn.has(part))}
-      if(stock.slots[i].worn)worn.add(part)
+      const part=armorIndex(s),piece={b:s.b,n,...retainedWear(s)}
+      // v1.0.15 kept equipped pieces in ordinary slots. Move each one only once.
+      if(s.worn&&part>=0&&!stock.armor[part])stock.armor[part]=piece
+      else stock.slots[i]=piece
       overflow(stock,s.b,s.n-n)
     }
     for(const [id,n] of Object.entries(data.stock.overflow||{}))if(normalized(+id,n))overflow(stock,+id,n)

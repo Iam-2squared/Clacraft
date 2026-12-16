@@ -48,7 +48,7 @@ export const tiers = [
   ['star','星','#61ffe7',13,425,.17,3]
 ]
 const equipment = (id,key,name,color,role,stats)=>{
-  if(id>=128)row(id,key,name,['head','body','legs','feet'].includes(role)?'防具':'道具・剣',color,role,'item')
+  if(id>=128)row(id,key,name,['head','body','legs','feet','guard'].includes(role)?'防具':'道具・剣',color,role,'item')
   gearSpecs[id]=Object.freeze({role,color,...stats})
 }
 let next=202
@@ -58,6 +58,7 @@ for(const [i,[key,label,color,material,max,factor,damage]] of tiers.entries()){
     equipment(id,key+role[0].toUpperCase()+role.slice(1),label+'の'+suffix,color,role,{max,factor,damage,material})
   }
 }
+equipment(254,'starGuard','星の盾','#4992c3','guard',{max:210,armor:3,material:13})
 equipment(236,'rubySword','ルビーの剣','#ff476c','sword',{max:350,factor:.16,damage:4,material:135})
 for(const [i,[key,name,tint,mat,hp]] of [
  ['cloth','布','#a37559',139,45],['copper','銅','#da8d58',38,90],
@@ -103,6 +104,7 @@ export function expansionRecipes(B){
       pick:[[m,m,m],[0,h,0],[0,h,0]],axe:[[m,m],[m,h],[0,h]],
       spade:[[m],[h],[h]],sword:[[m],[m],[h]],
       head:[[m,m,m],[m,0,m]],body:[[m,0,m],[m,m,m],[m,m,m]],
+      guard:[[h,m,h],[h,h,h],[0,h,0]],
       legs:[[m,m,m],[m,0,m],[m,0,m]],feet:[[m,0,m],[m,0,m]]
     }[g.role]
     shape(+id,rows)

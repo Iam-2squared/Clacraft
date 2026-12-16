@@ -1,5 +1,6 @@
 // Small palette-indexed sprites, independent of the terrain's cube projections.
 const sprites={
+  guard:['      gg','    ggwwgg','  ggww+++ogg',' ggww++++oogg',' gww++xx++oog',' gw++xxxx+oog',' g+++xxxx+oog',' go+++xx++oog',' go+++++++oog','  go++++ooog','   goooooog','    goooog','     goog','      gg'],
   sword:['           .++','          .+w+','         .+w++','        .+w++.','       .+w++.','  oo  .+w++.','  go .+w++.','  .go+w++.','   .g+++.','    .xg.','   .ho.gg','  .ho .oog',' .ho    oo',' og',' oo'],
   pick:['  .......','  +++++++..','    ......++.','        .w+++','        .x+++.', '       oh.+.++','      oh. ..++','     oh.   .++','    oh.     .+','   oh.       .','  oh.',' gh.',' og',' o'],
   axe:['     .....','    .ww+++..','   .w+++++++.','   .++++++x+.','   .++...+x+.','    ..  oh.+.','       oh. .+.','      oh.   .','     oh.','    oh.','   oh.','  gh.','  oo'],
