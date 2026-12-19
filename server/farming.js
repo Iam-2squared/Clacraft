@@ -18,8 +18,8 @@ export function occupiedFarmCell(sql,i) {
   return !!Array.from(sql('SELECT i FROM farms WHERE i=? OR i=?',i,cropSoilCell(i)))[0]
 }
 function soilBlock(sql, i, options) {
-  const row=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
-  if(row) return row.b
+  const block=options.terrain ? options.terrain.get(sql,i) : Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]?.b
+  if(block!==undefined) return block
   // Farm worlds are either the empty One Block void or the exact flat seed.
   if(!options.flat)return B.air
   const y=coords(i)[1]
@@ -40,10 +40,12 @@ export function farmAction(sql,p,m,options,now) {
       return {error:'soil'}
     const [counts]=sql('SELECT COUNT(*) AS total,SUM(CASE WHEN owner=? THEN 1 ELSE 0 END) AS owned FROM farms',account)
     if(counts.total>=cropLimit || counts.owned>=playerCropLimit) return {error:'limit'}
-    const prev=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
-    if(!prev && Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n>=60000) return {error:'limit'}
+    const terrain=options.terrain
+    const prev=terrain ? terrain.get(sql,i) : Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]?.b
+    if(prev===undefined && (terrain ? terrain.full(sql) : Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n>=60000)) return {error:'limit'}
     const readyAt=now+crop.growMs
     sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b',i,B.farmland)
+    terrain?.record(i,B.farmland)
     sql('INSERT INTO farms(i,seed,ready_at,owner) VALUES(?,?,?,?)',i,crop.seed,readyAt,account)
     p.farm=now
     return {row:{i,seed:crop.seed,readyAt}, consume:crop.seed}

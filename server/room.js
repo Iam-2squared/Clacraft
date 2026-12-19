@@ -17,6 +17,25 @@ export function initialize(sql) {
   initFarms(sql)
 }
 export const snapshot = (sql) => Array.from(sql('SELECT i,b FROM changes'), (r) => [r.i, r.b])
+
+// One cache per Durable Object, populated only on join. SQLite remains authoritative
+// on restart, and both terrain writers update the cache only after a successful upsert.
+export function createTerrainCache() {
+  let cells, sorted
+  return {
+    snapshot(sql) {
+      cells ??= new Map(snapshot(sql))
+      return sorted ??= Array.from(cells).sort(([a],[b]) => a-b)
+    },
+    get(sql, i) {
+      return cells ? cells.get(i) : Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]?.b
+    },
+    full(sql) {
+      return (cells ? cells.size : Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n) >= 60000
+    },
+    record(i, b) { if (cells) { cells.set(i,b); sorted = undefined } }
+  }
+}
 export function send(ws, m) {
   if (ws.readyState === 1)
     try {
@@ -68,7 +87,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .map((o) => o.deserializeAttachment())
       .filter(Boolean)
       .map(view),
-    changes: snapshot(sql),
+    changes: options.terrain ? options.terrain.snapshot(sql) : snapshot(sql),
     ...(isFarmWorld(options) ? {farms:farmSnapshot(sql)} : {}),
     ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
@@ -173,15 +192,17 @@ export function receive(ws, data, peers, sql, options = {}) {
       return
     }
     const [x, y, z] = coords(i)
-    const prev = Array.from(sql('SELECT b FROM changes WHERE i=?', i))[0]
+    const terrain = options.terrain
+    const prev = terrain ? terrain.get(sql,i) : Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]?.b
     const near = p.pos && Math.hypot(x + 0.5 - p.pos[0], y - 0.95 - p.pos[1], z + 0.5 - p.pos[2]) < 9.5
-    const actual = prev?.b ?? (options.one ? B.air : old)
+    const actual = prev ?? (options.one ? B.air : old)
     if (!near || time - p.edit < 65 || actual !== old) {
       send(ws, { t: 'deny', i, b: actual })
-    } else if (!prev && Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n >= 60000) {
+    } else if (prev === undefined && (terrain ? terrain.full(sql) : Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n >= 60000)) {
       send(ws, { t: 'deny', i, b: old, full: true })
     } else {
       sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b', i, b)
+      terrain?.record(i,b)
       p.edit = time
       broadcast(peers, { t: 'edit', id: p.id, i, b })
       if(options.animals && !options.one) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))

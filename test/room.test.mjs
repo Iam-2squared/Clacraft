@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { join, receive, leave, initialize, snapshot } from '../server/room.js'
+import { join, receive, leave, initialize, snapshot, createTerrainCache } from '../server/room.js'
 import { B, key, coords, validRoom, MAX_PLAYERS } from '../src/rules.js'
-function room() {
+function room(initialTerrain) {
+  let terrain = initialTerrain
+  const statements = []
   const db = new DatabaseSync(':memory:'),
-    sql = (q, ...args) => db.prepare(q).all(...args)
+    sql = (q, ...args) => { statements.push(q); return db.prepare(q).all(...args) }
   initialize(sql)
   const peers = []
-  function add(name, kgsName) {
+  function add(name, kgsName, options = {}) {
     const peer = {
       readyState: 1,
       log: [],
@@ -25,14 +27,14 @@ function room() {
         this.log.push(JSON.parse(m))
       },
       emit(m) {
-        receive(this, JSON.stringify(m), peers, sql)
+        receive(this, JSON.stringify(m), peers, sql, {...options,terrain})
       }
     }
     peers.push(peer)
-    join(peer, peers, sql, new URL('https://test/?name=' + name), undefined, !!kgsName, {kgsName})
+    join(peer, peers, sql, new URL('https://test/?name=' + name), undefined, !!kgsName, {...options,kgsName,terrain})
     return peer
   }
-  return { peers, sql, add }
+  return { peers, sql, add, statements, restart: () => { terrain = createTerrainCache() } }
 }
 test('coordinate and room validation', () => {
   assert.deepEqual(coords(key(-10, 70, 111)), [-10, 70, 111])
@@ -120,4 +122,34 @@ test('equipped pieces and selected tool reach the next player and late joiners',
  assert.deepEqual(add('C').log[0].players[0].gear,valid)
  a.emit({t:'gear',items:[0,0,0,0,0,B.ironHead]})
  assert.deepEqual(b.log.at(-1).items,[0,0,0,0,0,0])
+})
+
+test('cached join reuses the SQLite snapshot, writes through to peers and survives a wake', () => {
+  const {add,sql,statements,restart} = room(createTerrainCache())
+  const existing = key(1,21,1), placement = key(2,21,1)
+  sql('INSERT INTO changes(i,b) VALUES(?,?)',existing,0)
+  const a=add('A'), b=add('B')
+  assert.deepEqual(b.log[0].changes, [[existing,0]])
+  assert.equal(statements.filter(q=>q==='SELECT i,b FROM changes').length,1)
+  a.emit({t:'move',pos:[0,20,1,0,0]})
+  a.emit({t:'edit',i:placement,b:B.workbench,old:0})
+  assert.equal(b.log.at(-1).b,B.workbench)
+  assert.deepEqual(add('C').log[0].changes,[[existing,0],[placement,B.workbench]])
+  assert.equal(statements.filter(q=>q==='SELECT i,b FROM changes').length,1)
+  assert.equal(statements.filter(q=>q==='SELECT COUNT(*) AS n FROM changes').length,0)
+  restart()
+  assert.deepEqual(add('D').log[0].changes, [[existing,0],[placement,B.workbench]])
+  assert.equal(statements.filter(q=>q==='SELECT i,b FROM changes').length,2)
+})
+
+test('farmland survives the cached join path without a repeated terrain scan',()=>{
+  const {add,statements} = room(createTerrainCache())
+  const i=key(0,4,1)
+  const a=add('A','A',{flat:true,account:'a'.repeat(32)})
+  a.emit({t:'move',pos:[0,5,1,0,0]})
+  a.emit({t:'farm',i,action:'plant',seed:B.wheatSeed})
+  assert.equal(a.log.at(-1).t,'farm')
+  assert.deepEqual(add('B','B',{flat:true}).log[0].changes,[[i,B.farmland]])
+  assert.equal(statements.filter(q=>q==='SELECT i,b FROM changes').length,1)
+  assert.equal(statements.filter(q=>q==='SELECT COUNT(*) AS n FROM changes').length,0)
 })

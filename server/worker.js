@@ -3,13 +3,13 @@ import { MAX_PLAYERS, worldSpec } from '../src/rules.js'
 import { lobbyProtocol, lobbyWorlds } from '../src/lobby.js'
 import { roomNames } from './presence.js'
 import { kgsDisplayName } from './kgs-name.js'
-import { initialize, join, leave, receive } from './room.js'
+import { initialize, join, leave, receive, createTerrainCache } from './room.js'
 
 export class Valley extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.sql = (q, ...values) => ctx.storage.sql.exec(q, ...values)
-    initialize(this.sql)
+    this.terrain = createTerrainCache()
   }
   async fetch(request) {
     const u = new URL(request.url)
@@ -24,6 +24,7 @@ export class Valley extends DurableObject {
     }
     const name = kgsDisplayName(decodeURIComponent(request.headers.get('X-Clacraft-Name') || ''))
     if (!name) return new Response('Invalid display name',{status:400})
+    this.ensureInitialized()
     const peers = this.ctx.getWebSockets()
     const compatible = peers.filter(peer => {
       const player = peer.deserializeAttachment()
@@ -33,8 +34,13 @@ export class Valley extends DurableObject {
     })
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    join(server, compatible, this.sql, u, expiresAt, true, {animals:!spec.one,...spec,kgsName:name,protocol:lobbyProtocol,account})
+    join(server, compatible, this.sql, u, expiresAt, true, {animals:!spec.one,...spec,kgsName:name,protocol:lobbyProtocol,account,terrain:this.terrain})
     return new Response(null, { status: 101, webSocket: client })
+  }
+  ensureInitialized() {
+    if (this.initialized) return
+    initialize(this.sql)
+    this.initialized = true
   }
   webSocketMessage(ws, message) {
     const player = ws.deserializeAttachment()
@@ -45,7 +51,8 @@ export class Valley extends DurableObject {
     }
     const spec = worldSpec(player.code)
     if (!spec || !lobbyWorlds.includes(spec.code)) { ws.close(4005, 'rejoin world'); return }
-    receive(ws, message, this.ctx.getWebSockets(), this.sql, {animals:!spec.one,...spec,account:player.account})
+    this.ensureInitialized()
+    receive(ws, message, this.ctx.getWebSockets(), this.sql, {animals:!spec.one,...spec,account:player.account,terrain:this.terrain})
   }
   webSocketClose(ws, code, reason) {
     leave(ws, this.ctx.getWebSockets())
