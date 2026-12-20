@@ -1,3 +1,4 @@
+import { terrain,memo,invalidate } from './world-cache.js'
 import { ONE_PLOTS, ONE_PREFERRED_GAP, oneMaterial, onePlot } from '../src/one-block.js'
 import { R, coords, key } from '../src/rules.js'
 
@@ -24,7 +25,7 @@ function editedFootprint(sql) {
     columns.add(key(x,0,z))
   }
   // Include removal records as well: terrain edited then rebuilt is not pristine.
-  for(const {i} of sql('SELECT i FROM changes')) touch(i)
+  for(const i of terrain(sql).keys()) touch(i)
   for(const {i} of sql('SELECT i FROM farms')) touch(i)
   const near=(site,r)=>{
     for(let x=Math.max(-R,site.x-r); x<=Math.min(R-1,site.x+r); x++)
@@ -106,13 +107,14 @@ export function getOrCreatePlot(sql, account) {
   const next=candidate(occupied,footprint) ?? candidate(occupied,footprint,0,true)
   if(!next)return null
   const [row] = sql('INSERT INTO one_block_plots(slot,account,physical) VALUES (?,?,?) RETURNING '+fields, slot, account,next.slot)
+  invalidate(sql,'plots')
   return { ...pack(row), fresh:true }
 }
 export function publicOnePlots(sql) {
-  return Array.from(sql('SELECT '+fields+' FROM one_block_plots ORDER BY slot'), row => {
+  return memo(sql,'plots',()=>Array.from(sql('SELECT '+fields+' FROM one_block_plots ORDER BY slot'), row => {
     const {i,pad,b} = pack(row)
     return {i,pad,b}
-  })
+  }))
 }
 export function ownedPlot(sql, account) {
   const [row] = sql('SELECT '+fields+' FROM one_block_plots WHERE account=?', account)
@@ -121,5 +123,6 @@ export function ownedPlot(sql, account) {
 export function mineOneBlock(sql, account, expected) {
   if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(expected + 1)) return null
   const [row] = sql('UPDATE one_block_plots SET mined=mined+1 WHERE account=? AND mined=? RETURNING '+fields, account, expected)
+  if(row)invalidate(sql,'plots')
   return row ? {...pack(row),reward:oneMaterial(expected)} : null
 }

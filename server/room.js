@@ -1,3 +1,4 @@
+import { terrain,blockAt,canAdd,storeBlock,memo } from './world-cache.js'
 import { initPastures, pastureSnapshot, feedPasture, removePasture } from './pasture.js'
 import { appearance } from '../src/equipment.js'
 import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
@@ -18,7 +19,7 @@ export function initialize(sql) {
   initFarms(sql)
   initPastures(sql)
 }
-export const snapshot = (sql) => Array.from(sql('SELECT i,b FROM changes'), (r) => [r.i, r.b])
+export const snapshot = (sql) => Array.from(terrain(sql))
 export function send(ws, m) {
   if (ws.readyState === 1)
     try {
@@ -59,7 +60,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     edit: 0
   }
   ws.serializeAttachment(p)
-  const epoch = Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise
+  const epoch = memo(sql,'epoch',()=>Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise)
   send(ws, {
     t: 'hello',
     id: p.id,
@@ -179,15 +180,15 @@ export function receive(ws, data, peers, sql, options = {}) {
       return
     }
     const [x, y, z] = coords(i)
-    const prev = Array.from(sql('SELECT b FROM changes WHERE i=?', i))[0]
+    const prev = blockAt(sql,i)
     const near = p.pos && Math.hypot(x + 0.5 - p.pos[0], y - 0.95 - p.pos[1], z + 0.5 - p.pos[2]) < 9.5
-    const actual = prev?.b ?? (options.one ? B.air : old)
+    const actual = prev ?? (options.one ? B.air : old)
     if (!near || time - p.edit < 65 || actual !== old) {
       send(ws, { t: 'deny', i, b: actual })
-    } else if (!prev && Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n >= 60000) {
+    } else if (prev===undefined && !canAdd(sql,i)) {
       send(ws, { t: 'deny', i, b: old, full: true })
     } else {
-      sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b', i, b)
+      storeBlock(sql,i,b)
       if(actual===B.trough&&b!==B.trough&&removePasture(sql,i))
         broadcast(peers,{t:'pasture',i,pen:null})
       p.edit = time

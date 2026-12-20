@@ -1,3 +1,4 @@
+import { blockAt,canAdd,storeBlock,memo,invalidate } from './world-cache.js'
 import { B, coords } from '../src/rules.js'
 import { oneReserved } from '../src/one-block.js'
 import { cropAirCell, cropForSeed, cropSoilCell, farmSoil, growthRemaining, validFarmSoilCell } from '../src/farming.js'
@@ -10,16 +11,18 @@ export function initFarms(sql) {
 }
 const plantRecord = ({i,seed,ready_at}) => ({i,seed,readyAt:ready_at})
 const statement = 'SELECT i,seed,ready_at,owner FROM farms WHERE i=?'
-export const farmSnapshot = sql => Array.from(sql('SELECT i,seed,ready_at FROM farms ORDER BY i'),plantRecord)
+const farmRows=sql=>memo(sql,'farms',()=>new Map(Array.from(sql('SELECT i,seed,ready_at,owner FROM farms ORDER BY i'),row=>[row.i,row])))
+export const farmSnapshot=sql=>Array.from(farmRows(sql).values(),plantRecord)
 export function isFarmWorld(options) {
   return !!(options.one || options.flat)
 }
 export function occupiedFarmCell(sql,i) {
-  return !!Array.from(sql('SELECT i FROM farms WHERE i=? OR i=?',i,cropSoilCell(i)))[0]
+  const rows=farmRows(sql)
+  return rows.has(i)||rows.has(cropSoilCell(i))
 }
 export function soilBlock(sql, i, options) {
-  const row=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
-  if(row) return row.b
+  const b=blockAt(sql,i)
+  if(b!==undefined)return b
   // Farm worlds are either the empty One Block void or the exact flat seed.
   if(!options.flat)return B.air
   const y=coords(i)[1]
@@ -38,13 +41,13 @@ export function farmAction(sql,p,m,options,now) {
     const crop=cropForSeed(m.seed)
     if(!crop || row || !farmSoil(soilBlock(sql,i,options)) || soilBlock(sql,cropAirCell(i),options)!==B.air)
       return {error:'soil'}
-    const [counts]=sql('SELECT COUNT(*) AS total,SUM(CASE WHEN owner=? THEN 1 ELSE 0 END) AS owned FROM farms',account)
+    const rows=farmRows(sql),counts={total:rows.size,owned:[...rows.values()].filter(r=>r.owner===account).length}
     if(counts.total>=cropLimit || counts.owned>=playerCropLimit) return {error:'limit'}
-    const prev=Array.from(sql('SELECT b FROM changes WHERE i=?',i))[0]
-    if(!prev && Array.from(sql('SELECT COUNT(*) AS n FROM changes'))[0].n>=60000) return {error:'limit'}
+    if(!canAdd(sql,i)) return {error:'limit'}
     const readyAt=now+crop.growMs
-    sql('INSERT INTO changes(i,b) VALUES(?,?) ON CONFLICT(i) DO UPDATE SET b=excluded.b',i,B.farmland)
+    if(blockAt(sql,i)!==B.farmland)storeBlock(sql,i,B.farmland)
     sql('INSERT INTO farms(i,seed,ready_at,owner) VALUES(?,?,?,?)',i,crop.seed,readyAt,account)
+    rows.set(i,{i,seed:crop.seed,ready_at:readyAt,owner:account})
     p.farm=now
     return {row:{i,seed:crop.seed,readyAt}, consume:crop.seed}
   }
@@ -53,6 +56,7 @@ export function farmAction(sql,p,m,options,now) {
   if(row.ready_at>now) return {error:'growing',seconds:growthRemaining(plantRecord(row),now)}
   const crop=cropForSeed(row.seed)
   if(!crop || !Array.from(sql('DELETE FROM farms WHERE i=? AND owner=? RETURNING i',i,account))[0]) return {error:'empty'}
+  invalidate(sql,'farms')
   p.farm=now
   return {row:null, reward:[[crop.produce,crop.seed===B.wheatSeed ? 3 : 2],[crop.seed,2]]}
 }
