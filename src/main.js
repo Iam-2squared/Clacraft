@@ -1,3 +1,4 @@
+import { feeds,petFor } from './pasture.js'
 import { bedSpawn } from './bed.js'
 import { equipArmor, removeArmor, armorIndex, gearSummary, spec, appearance, armorParts, miningTool, absorb, life, wearOne } from './equipment.js'
 import { World, clamp } from './world.js'
@@ -221,7 +222,7 @@ function hide() {
   $('home').hidden = !!game
 }
 function save(force = false) {
-  if (!game || (!changed && !force)) return true
+  if (!game || game.visitUntil || (!changed && !force)) return true
   lastSave = now()
   const ok = saveGame(game, snapshotPlayer(game.p))
   if (!ok && !firstSaveError) {
@@ -291,14 +292,15 @@ function pause() {
       (room ? '<button id="share" data-icon="multi">参加中のプレイヤー</button>' : '') +
       '<div class="row"><button id="settings" data-icon="gear">設定</button><button id="instructions" data-icon="book">遊び方</button></div>' +
       '<button id="spawn">スタート地点へ戻る</button>' +
-      (Object.values(game.chests).some(r=>r.recover) ? '<button id="recoverChests">壊れたチェストの中身を回収</button>' : '') +
+      (!game.visitUntil&&Object.values(game.chests).some(r=>r.recover) ? '<button id="recoverChests">壊れたチェストの中身を回収</button>' : '') +
       '<button id="leave" class="blue">保存してタイトルへ</button><button id="signOutInGame">ログアウト</button>' +
       '<p class="fine">' +
-      (ok ? '自動保存済み' : '端末への保存に失敗') +
+      (game.visitUntil?'見学中の変更は保存されません':ok ? '自動保存済み' : '端末への保存に失敗') +
       (room ? ' ・ ルーム内の時間は進みます' : '') +
       '</p>',
     resume
   )
+  if(game.visitUntil)$('leave').textContent='タイトルへ戻る'
   $('resume').onclick = resume
   $('leave').onclick = confirmLeave
   $('signOutInGame').onclick = signOut
@@ -315,6 +317,7 @@ function respawn(heal) {
   const hp = game.p.health
   const bed=heal?bedSpawn(game.world,game.bed):null
   game.p = createPlayer(game.world,bed)
+  if(game.visitUntil)game.p.flight=true
   if (!heal) game.p.health = hp
   changed = true
   save()
@@ -401,6 +404,7 @@ function help(back) {
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
       '<p><strong>装備</strong>　道具はホットバーで選んで手に持ったときだけ有効。石にはつるはし、木には斧、土にはシャベル。防具を選んで光る枠に入れ、外すときは装備枠をタップ。盾はキャラの右下。緑のゲージは残り耐久です。</p>'+
       '<p><strong>ベッド</strong>　作業台で同じ色のフェルト3個と木の板3枚を並べます。置いたベッドを右クリック、または「復活地点にする」。壊れたり上が塞がれたりした場合はスタート地点に戻ります。</p>'+
+      '<p><strong>飼育</strong>　平らな3×3の中心にエサ箱を置きます。小麦でヒツジ、木の実でブタ、ラディッシュでウサギが2匹来ます。親2匹に60秒以内にエサをあげると子どもが生まれ、90秒で成長します。箱を壊すと動物は帰ります。</p>'+
       '<p><strong>料理</strong>　小麦を小麦粉にして、かまどでビスケットに。赤い木の実を加熱したジャムと小麦粉で生地を作ると、ベリーパイが焼けます。食べるには手に持ち、右クリックか「＋」。</p>'+
       '<p><strong>農業</strong>　草地から小麦の種、土と草地からラディッシュの種を作れます。種を選び、土に照準を合わせて右クリックか「＋」。育ったら「収穫」。かまどで小麦3個をパンにできます。</p>' +
       '<p><strong>クリエイティブ</strong>　全ブロックが使い放題。飛行可能。水を消すときは水を選んで掘ろう。</p>' +
@@ -434,10 +438,11 @@ function connect(world) {
         opts.name = kgsMember.name = m.name
         $('memberName').textContent = m.name
       }
-      const reconnect = !!game
+      const reconnect = !!game && !!game.visitUntil===!!m.visitUntil
       const saved = read('save:' + saveId, {})
       const state = {
         ...saved,
+        visitUntil:m.visitUntil||0,
         peers: m.players.length,
         id: saveId,
         seed: world.seed,
@@ -448,6 +453,9 @@ function connect(world) {
         creative: world.creative,
         farms: m.farms,
         changes: m.changes
+      }
+      if(m.visitUntil&&state.one&&m.onePlots?.some(plot=>plot.i===saved.oneCore)){
+        state.one={i:saved.oneCore,mined:0}
       }
       if (reconnect)
         Object.assign(state, {
@@ -465,14 +473,15 @@ function connect(world) {
       view.clear()
       state.player = adjustedOnePosition(state.player, state.one, reconnect ? game?.one?.i : saved.oneCore)
       startGame(state)
-      if (m.animals) view.animals(m.animals, m.time)
+      view.animals(m.animals||[],m.time)
+      for(const pen of m.pastures||[])updatePasture(pen.i,pen)
       if (!reconnect) save(true)
       for (const p of m.players) view.peer(p.id, p)
       room.tick(game.p, now(), true)
       if (location.search) history.replaceState(null, '', location.pathname)
       if (!reconnect) {
         hide()
-        tip(game.one ? '目の前のブロックを掘ろう。出てきた資材で足場を広げよう。' : mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット', game.one ? 6800 : 4400)
+        tip(game.visitUntil?'見学中　移動・飛行・チャットができます。日本時間9時に再接続します。':game.one ? '目の前のブロックを掘ろう。出てきた資材で足場を広げよう。' : mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット', game.one ? 6800 : 4400)
       } else {
         if (screen === 'inventory') inventory()
         toast('再接続しました')
@@ -497,6 +506,8 @@ function connect(world) {
     } else if (m.t === 'move') view.move(m.id, m.pos)
     else if(m.t==='gear')view.gear(m.id,m.items)
     else if(m.t==='strike')chargeWear('s'+m.seq,m.ok)
+    else if (m.t==='pasture')updatePasture(m.i,m.pen)
+    else if (m.t==='feed-result')finishFeed(m)
     else if (m.t === 'animal') view.animal(m.animal, m.hurt === true)
     else if (m.t === 'chat') chatLine(m.name + '　' + m.text)
     else if (m.t === 'one-plot' && game?.one) {
@@ -626,21 +637,24 @@ function startGame(g) {
     room: !!room,
     slot: Number.isInteger(g.slot) && g.slot>=0 && g.slot<QUICK_SLOTS ? g.slot : 0,
     creative: g.creative,
+    visitUntil:g.visitUntil||0,
     one: g.one,
     farms,
     farmSlots: new Map(),
+    pastures: new Map(),
     seed: g.seed,
     phase: g.phase ?? 0.17
   }
   reconcileChests(game.chests, i=>w.blocks[i]===B.chest)
-  if (!game.creative) p.flight = false
+  if (game.visitUntil)p.flight=true
+  else if (!game.creative) p.flight = false
   view.setWorld(w, false)
   view.terrain.update(p.x, p.z, [45, 73, 107][opts.quality], 45)
   $('station').hidden = true
   $('hud').hidden = false
   $('labels').hidden = false
   $('invite').hidden = $('chatBtn').hidden = !room
-  $('fly').hidden = !game.creative
+  $('fly').hidden = !game.creative||!!game.visitUntil
   syncDownButton()
   $('fly').classList.toggle('on', p.flight)
   $('up').textContent = '▲'
@@ -960,6 +974,7 @@ function slotInventory(station,ui){
 }
 function inventory(tab = 'bag', station = null, filters = {}) {
   if (!game) return
+  if(game.visitUntil){toast('見学中は持ち物を変更できません');return}
   if ((pending.size||pendingWear.size) && !game.creative) {
     toast('建築を保存中です')
     return
@@ -1267,6 +1282,7 @@ function furnace(station) {
     toast('かまどがなくなりました')
     return
   }
+  if(game.visitUntil){toast('見学中は持ち物を変更できません');return}
   if ((pending.size||pendingWear.size) && !game.creative) {
     toast('建築を保存中です')
     return
@@ -1448,9 +1464,67 @@ function harvest(i) {
   if (secs) farmNotice('育成中 ・ あと' + secs + '秒')
   else requestFarm('harvest',soil)
 }
+function updatePasture(i,pen){
+  if(pen)game.pastures.set(i,pen)
+  else game.pastures.delete(i)
+  view.pasture(i,pen)
+}
+function feedingTarget(block,animalId){
+  if(block?.b===B.trough)return {i:block.i,member:-1}
+  const a=view.fauna.get(animalId)?.state
+  if(a?.home)return {i:a.home,member:a.member}
+  return null
+}
+function feed(target){
+  if(!room?.online||pending.size)return
+  const {i,member}=target,pen=game.pastures.get(i),food=chosen()
+  if(!petFor(food)||pen&&feeds[pen.kind].food!==food){
+    farmNotice(pen?feeds[pen.kind].name+'のエサは'+names[feeds[pen.kind].food]+'です':'手に持つエサ　小麦でヒツジ・木の実でブタ・ラディッシュでウサギ')
+    return
+  }
+  if(!game.creative&&!(game.stock.slots[game.slot]?.n>0))return
+  room.tick(game.p,now(),true)
+  if(room.send({t:'feed',i,food,member,revision:pen?.revision??0})){
+    pending.set('feed',{i,food,slot:game.slot})
+    swing()
+  }
+}
+function finishFeed(m){
+  const sent=pending.get('feed')
+  if(!sent||sent.i!==m.i)return
+  pending.delete('feed')
+  if(m.error){
+    const messages={rest:'休憩中 ・ あと'+m.seconds+'秒',young:'成長まであと'+m.seconds+'秒',
+      limit:'ワールドの飼育上限です',near:'ほかのエサ箱から3マス離してください',
+      already:'もう1匹の親にエサをあげよう',space:'エサ箱の周りに平らな足場と空間が必要です',
+      range:'エサ箱に近づいてください',changed:'ほかの人が先にエサをあげました',wait:'少し待ってください'}
+    farmNotice(messages[m.error]||'エサとエサ箱を確認してください')
+    return
+  }
+  if(m.consume!==sent.food)return
+  if(!game.creative){
+    if(!give(m.consume,-1,sent.slot))return
+    if(m.reward)give(...m.reward)
+    renderBelt()
+    save(true)
+  }
+  const result={settled:'2匹が来ました。両方にエサをあげよう',fed:'もう1匹にも60秒以内にエサをあげよう',
+    born:'子どもが生まれました！',produce:'エサをあげました'}
+  sound('craft')
+  toast(result[m.event]+(m.reward&&!game.creative?'　＋'+names[m.reward[0]]+' ×'+m.reward[1]:''),2200)
+}
 function use(forcePlacement = false) {
+  if(game.visitUntil)return
   const station = hit?.b
   const placingAgainst = forcePlacement || sneakPressed()
+  if(!sneakPressed()&&(!forcePlacement||petFor(chosen()))){
+    const target=feedingTarget(hit,view.animalTarget(hit?.dist??4))
+    if(target&&!controls.fed){
+      controls.fed=true
+      return feed(target)
+    }
+    if(target)return
+  }
   if(!placingAgainst&&isBed(station))return setBed(hit.i)
   if (!placingAgainst && station === B.workbench) return inventory('bag', hit.i)
   if (!placingAgainst && !game.creative && station === B.chest) return openChest(hit.i)
@@ -1494,15 +1568,18 @@ function use(forcePlacement = false) {
   edit(key(x, y, z), placing)
 }
 function actions(t, dt) {
+  if(game.visitUntil)return
   const c = controls
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
-  $('reticle').classList.toggle('animalAim', Number.isInteger(view.animalTarget?.(hit?.dist ?? 4)))
+  const animalId=view.animalTarget(hit?.dist??4),feeding=feedingTarget(hit,animalId)
+  $('reticle').classList.toggle('animalAim', Number.isInteger(animalId))
   const stationButton = $('station')
   const crop = isCropBlock(hit?.b)
-  const station = isBed(hit?.b) || crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
+  const station = feeding || isBed(hit?.b) || crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
   stationButton.hidden = !station
   if (station) {
-    const label = isBed(hit?.b)?(game.bed===hit.i?'復活地点に設定済み':'復活地点にする'):crop ? '収穫する' : names[hit.b] + 'を開く'
+    const pen=feeding?game.pastures.get(feeding.i):null
+    const label=feeding?(pen?feeds[pen.kind].name+'にエサ':'動物を呼ぶ'):isBed(hit?.b)?(game.bed===hit.i?'復活地点に設定済み':'復活地点にする'):crop ? '収穫する' : names[hit.b] + 'を開く'
     if (stationButton.textContent !== label) stationButton.textContent = label
   }
   if (c.single != null && c.single !== hit?.i) {
@@ -1536,6 +1613,8 @@ function actions(t, dt) {
 }
 function actionStart(kind) {
   if (!active()) return
+  if(game.visitUntil){farmNotice('見学中です。建築と採掘は日本時間9時に再開予定です');return}
+  if(kind==='place')controls.fed=false
   if (kind === 'mine' && room?.online) {
     const block = trace(game.world, game.p, false, 4)
     const target = view.animalTarget?.(block?.dist ?? 4)
@@ -1544,6 +1623,10 @@ function actionStart(kind) {
       controls.single = null
       controls.progress = 0
       room.tick(game.p, now(), true)
+      if(view.fauna.get(target)?.state.home){
+        farmNotice('エサ箱の動物です。エサを持って世話ができます')
+        return
+      }
       const held=chosen(),seq=++strikeId
       if(room.send({t:'attack',id:target,held,seq})){
         if(!game.creative&&spec(held)?.role==='sword')pendingWear.set('s'+seq,{b:held,i:game.slot})
@@ -1557,7 +1640,7 @@ function actionStart(kind) {
   if (now() >= controls.next) actions(now(), 0.017)
 }
 function fly() {
-  if (!active() || !game.creative) return
+  if (!active() || !game.creative || game.visitUntil) return
   const p = game.p
   p.flight = !p.flight
   p.vy = 0
@@ -1591,13 +1674,13 @@ function toggleChat(open) {
 }
 function hud() {
   const { p, creative } = game
-  const stage = game.one ? oneStage(game.one.mined) : null
+  const stage = game.one&&!game.visitUntil ? oneStage(game.one.mined) : null
   const hour = (Math.floor(game.phase * 1440) + 360) % 1440
   const clock = [Math.floor(hour / 60), hour % 60].map((n) => ('0' + n).slice(-2)).join(':')
   const info =
     (room
       ? room.online
-        ? esc(game.name) + '  ' + (view.players.size + 1) + '/' + MAX_PLAYERS
+        ? (game.visitUntil?'見学中 ・ ':'')+esc(game.name) + '  ' + (view.players.size + 1) + '/' + MAX_PLAYERS
         : '再接続中'
       : p.flight
         ? '飛行中'
@@ -1647,7 +1730,7 @@ function tick(t, dt) {
       before = p.ground
     sim += dt
     while (sim >= 1 / 100) {
-      step(game.world, p, input, 0.01, game.creative, opts.auto)
+      step(game.world, p, input, 0.01, game.creative||!!game.visitUntil, opts.auto)
       sim -= 0.01
     }
     if (before && !p.ground && p.vy > 0) sound('jump')
@@ -1816,7 +1899,7 @@ function bind() {
     } else {
       if (e.button === 0) actionStart('mine')
       if (e.button === 2) actionStart('place')
-      if (e.button === 1 && hit && game.creative && palette.includes(hit.b)) equip(hit.b)
+      if (e.button === 1 && hit && !game.visitUntil && game.creative && palette.includes(hit.b)) equip(hit.b)
     }
   }
   const rotate = (x, y, f) => {
@@ -1845,7 +1928,7 @@ function bind() {
   const pointerEnd = (e) => {
     if (drag?.id === e.pointerId) {
       if (!document.pointerLockElement && e.pointerType === 'mouse' && drag.dist < 6 && active()) {
-        if (drag.button === 2) use()
+        if (drag.button === 2) {controls.fed=false;use()}
         if (drag.button === 0) {
           actionStart('mine')
           if (!game.creative && hit) controls.single = hit.i
@@ -1910,8 +1993,10 @@ function bind() {
     }
   }
   $('station').onclick = () => {
-    if (!active()) return
+    if (!active()||game.visitUntil) return
     const station = trace(game.world, game.p, false, game.creative ? 7.4 : 5.8)
+    const feeding=feedingTarget(station,view.animalTarget(station?.dist??4))
+    if(feeding)return feed(feeding)
     if (isBed(station?.b))return setBed(station.i)
     if (station?.b === B.workbench) inventory('bag', station.i)
     if (station?.b === B.furnace) furnace(station.i)
@@ -1974,7 +2059,7 @@ function paintPresence(worlds, waiting = false) {
     if ($(id).textContent !== label) $(id).textContent = label
   }
 }
-function queuePresence(delay = 24000 + Math.random()*6000) {
+function queuePresence(delay = 60000 + Math.random()*10000) {
   clearTimeout(presenceTimer)
   if (canPollPresence() && !presenceBusy) presenceTimer = setTimeout(refreshPresence,delay)
 }
@@ -1986,8 +2071,12 @@ async function refreshPresence() {
   try {
     const response = await fetch('/api/presence',{method:'POST',credentials:'same-origin',cache:'no-store',signal:abort.signal})
     if (!response.ok) throw new Error('Presence unavailable')
-    const {worlds} = await response.json()
-    if (member === kgsMember && canPollPresence()) paintPresence(Array.isArray(worlds) ? worlds : null)
+    const {worlds,visitUntil} = await response.json()
+    if (member === kgsMember && canPollPresence()){
+      paintPresence(Array.isArray(worlds)?worlds:null)
+      $('worldNotice').hidden=!visitUntil
+      $('worldNotice').textContent=visitUntil?'保存上限のため見学・チャットのみ。日本時間9時に通常プレイ再開予定。':''
+    }
   } catch {
     if (member === kgsMember && canPollPresence()) paintPresence(null)
   } finally {
@@ -2001,6 +2090,7 @@ function setSession(member) {
   $('kgsForm').hidden = !!member
   $('signedIn').hidden = !member
   $('loginIntro').textContent = member ? 'ログイン中' : 'KGSアカウントでログイン'
+  $('worldNotice').hidden=true
   $('memberName').textContent = member?.name || ''
   $('worldChoices').hidden = !member
   $('displayNotice').textContent = !member ? '' : member.hasDisplayName

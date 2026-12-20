@@ -1,3 +1,4 @@
+import { herdAnimals } from './pasture.js'
 import {gearSpecs} from './expansion.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -352,8 +353,16 @@ export class View {
     this.faunaClock = Number.isFinite(serverTime) ? serverTime - Date.now() : 0
     if (Array.isArray(list)) for (const item of list) this.animal(item)
   }
+  pasture(i,pen) {
+    const herd=pen?herdAnimals(pen):[]
+    for(const [id,a] of this.fauna)if(a.state.home===i&&!herd.some(p=>p.id===id&&a.state.kind===p.kind)){
+      a.entity.removeFromParent()
+      this.fauna.delete(id)
+    }
+    for(const state of herd)this.animal(state)
+  }
   animal(item, hurt = false) {
-    if (!item || !Number.isInteger(item.id) || item.id < 0 || item.id >= 64 || !Object.hasOwn(animalKinds,item.kind)) return
+    if (!item || !Number.isInteger(item.id) || item.id < 0 || (item.id>=64&&!Number.isInteger(item.home)) || !Object.hasOwn(animalKinds,item.kind)) return
     const prior = this.fauna.get(item.id)
     if (prior) {
       if (hurt) prior.flash = performance.now() + 170
@@ -364,13 +373,14 @@ export class View {
     entity.visible = false
     const parts=[]
     entity.traverse(e=>{if(e.isMesh && e.name!=='contact')parts.push([e,e.material])})
-    entity.rotation.y = item.id * 2.539
+    entity.rotation.y = (item.id * 2.539)%(Math.PI*2)
     this.scene.add(entity)
     this.fauna.set(item.id, { entity, parts, state: item, flash: 0 })
   }
   validAnimal(a) {
     const x = Math.floor(a.x), z = Math.floor(a.z), above = this.world.get(x,a.y,z)
-    return solid(this.world.get(x,a.y-1,z)) && !solid(above) && !wet(above)
+    const upper=this.world.get(x,a.y+1,z)
+    return solid(this.world.get(x,a.y-1,z)) && !solid(above) && !wet(above) && (!a.home||(!above&&!upper))
   }
   animalTarget(reach = animalReach) {
     if (this.menu || !(reach > 0)) return null
@@ -500,11 +510,13 @@ export class View {
           && (p.x-x)**2 + (p.z-z)**2 < range**2 && this.validAnimal(p)
         entity.visible=show
         if(!show)continue
+        if(a.home)entity.scale.setScalar(p.scale)
         const legBeat=at*(p.kind==='sheep'?0.013:0.018)+p.id*3
         const hop=p.kind==='rabbit'
           ? (p.moving?Math.abs(Math.sin(legBeat*0.8))*0.28:Math.max(0,Math.sin(time*2.3+p.id*3)-0.92)*0.65)
           : (p.moving?Math.abs(Math.sin(legBeat))*0.045:Math.sin(time*2+p.id)*0.01+0.01)
         entity.position.set(p.x,p.y+hop,p.z)
+        if(a.home&&a.fed>at)entity.position.y+=.035*Math.abs(Math.sin(time*4))
         const turn=Math.atan2(Math.sin(p.yaw-entity.rotation.y),Math.cos(p.yaw-entity.rotation.y))
         entity.rotation.y+=turn*Math.min(1,dt*8)
         for(const {leg,phase} of entity.userData.legs??[]) leg.rotation.x=p.moving?Math.sin(legBeat)*phase*0.43:0

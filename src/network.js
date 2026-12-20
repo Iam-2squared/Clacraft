@@ -43,6 +43,7 @@ export class Room {
         this.timeShift = m.time - Date.now()
         this.epoch = m.epoch || m.time
         this.lastPing = Date.now()
+        this.visitUntil=m.visitUntil||0
       }
       this.dispatch(m)
     }
@@ -50,7 +51,7 @@ export class Room {
       clearTimeout(timer)
       if (this.stopped || socket !== this.socket) return
       this.online = false
-      if (e.code === 4001 || e.code === 4002 || e.code === 4004 || e.code === 4005 || this.attempts >= 4 || !this.id) {
+      if (e.code === 4001 || e.code === 4002 || e.code === 4004 || e.code === 4005 || e.code===4013 || this.attempts >= 4 || !this.id) {
         this.dispatch({
           t: 'failed',
           code: e.code,
@@ -59,7 +60,8 @@ export class Room {
               ? 'ルームは満員です。'
               : e.code === 4002
                 ? '接続情報を確認してください。'
-                : e.code === 4005 ? 'このページを再読み込みして参加してください。' : e.code === 4004 ? 'ログインの期限が切れました。' : '接続できませんでした。ログイン状態を確認してください。'
+                : e.code === 4013 ? '本日の保存上限です。日本時間の午前9時以降にもう一度お試しください。'
+              : e.code === 4005 ? 'このページを再読み込みして参加してください。' : e.code === 4004 ? 'ログインの期限が切れました。' : 'ワールドに接続できませんでした。ページを再読み込みしてから、もう一度お試しください。'
         })
         return
       }
@@ -71,15 +73,21 @@ export class Room {
     if (!this.online || this.socket.readyState !== WebSocket.OPEN || this.socket.bufferedAmount > 65536)
       return false
     this.socket.send(JSON.stringify(m))
+    this.lastPing=Date.now()
     return true
   }
   tick(p, now, force = false) {
     if (!this.online) return
-    if (Date.now() - this.lastPing > 20000) {
+    if(this.visitUntil&&Date.now()+this.timeShift>=this.visitUntil+1000){
+      this.visitUntil=0
+      this.socket.close(4012,'resume live')
+      return
+    }
+    if (Date.now() - this.lastPing > 60000) {
       this.send({ t: 'ping' })
       this.lastPing = Date.now()
     }
-    if (!force && now - this.lastTick < 0.105) return
+    if (!force && now - this.lastTick < 0.14) return
     const pos = [p.x, p.y, p.z, p.yaw, p.pitch].map((v) => Math.round(v * 1000) * 0.001)
     const key = pos.join('/')
     if (key !== this.lastPos && this.send({ t: 'move', pos })) {

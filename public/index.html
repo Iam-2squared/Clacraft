@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#24464c" />
     <title>Clacraft | クラクラフト</title>
     <link rel="icon" href="/cube.svg" />
-    <link rel="stylesheet" href="/style.css?v=1.0.16" />
+    <link rel="stylesheet" href="/style.css?v=1.0.17" />
   </head>
   <body>
     <canvas id="viewport" aria-label="Clacraft のワールド"></canvas>
@@ -27,6 +27,7 @@
         <div id="signedIn" hidden>
           <p id="memberName" aria-live="polite"></p>
           <p id="displayNotice" class="fine"></p>
+          <p id="worldNotice" class="fine" hidden role="status"></p>
           <div class="worldChoices" id="worldChoices" hidden>
             <button class="primary" id="enterOneBlock"><span>One Block<small>1ブロックから自分の島を広げる</small></span></button>
             <button class="blue" id="enterCreative"><span>クリエイティブ<small>平らな地形・ブロック使い放題</small></span></button>
@@ -43,7 +44,7 @@
           <button id="sound" aria-label="サウンド" class="square" data-icon="sound"></button><button id="full" aria-label="全画面" class="square" data-icon="full"></button>
         </div>
       </div>
-      <small class="version">v1.0.16</small>
+      <small class="version">v1.0.17</small>
     </div>
     <div id="hud" hidden>
       <div id="leftHud">
@@ -86,6 +87,6 @@
     </form>
     <div id="notice" role="status"></div>
     <div id="loading" hidden><img src="/cube.svg" alt="" /><span>ワールドを準備中</span><i></i></div>
-    <script type="module" src="/game.js?v=1.0.16"></script>
+    <script type="module" src="/game.js?v=1.0.17"></script>
   </body>
 </html>

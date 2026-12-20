@@ -29,7 +29,8 @@ export function animalAnchor(id, flat) {
 export const animalAnchors = flat => anchors.map((_, i) => animalAnchor(i, flat))
 export const aliveAnimal = (animal, now) => animal.hp > 0 || (animal.respawn > 0 && animal.respawn <= now)
 export function animalRay(origin, dir, a, reach = animalReach, padding = 0) {
-  const { center, radius } = animalKinds[a.kind]
+  const scale=a.scale??1
+  const center=animalKinds[a.kind].center*scale, radius=animalKinds[a.kind].radius*scale
   const v = [a.x - origin[0], a.y + center - origin[1], a.z - origin[2]]
   const proj = v[0] * dir[0] + v[1] * dir[1] + v[2] * dir[2]
   const miss = v[0] ** 2 + v[1] ** 2 + v[2] ** 2 - proj ** 2
@@ -62,6 +63,12 @@ const mod = (x,y) => ((x%y)+y)%y
 
 // Client rendering and server attack validation use this exact continuous pose.
 export function animalPose(a, now) {
+  if(a.home){
+    const t=now*.001+a.member*7
+    const scale=a.grown>now?.58:1
+    return {...a,scale,moving:false,hidden:false,yaw:Math.sin(t*.6)*.6+a.member*1.58,
+      x:a.x+Math.sin(t*.9)*.055,z:a.z+Math.cos(t*.8)*.055}
+  }
   const road = a.route
   if (!road?.length) return {...a, moving:false,yaw:a.id*2.539,hidden:road?.length===0}
   const [x,z] = road[0]
