@@ -1,3 +1,5 @@
+import { visitFor,visitUntil,quotaError } from './visits.js'
+import { enableWorldCache,checkpoint } from './world-cache.js'
 import { DurableObject } from 'cloudflare:workers'
 import { MAX_PLAYERS, worldSpec } from '../src/rules.js'
 import { lobbyProtocol, lobbyWorlds } from '../src/lobby.js'
@@ -8,11 +10,21 @@ import { initialize, join, leave, receive } from './room.js'
 export class Valley extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
-    this.sql = (q, ...values) => ctx.storage.sql.exec(q, ...values)
-    initialize(this.sql)
+    // Presence, chat, movement and read-only visits must not wake SQLite.
+    // First real query (also after hibernation) enables the per-world cache.
+    let ready=false
+    this.sql=(q,...values)=>{
+      if(!ready){
+        ready=true
+        try{ initialize(this.sql);enableWorldCache(this.sql) }
+        catch(e){ready=false;throw e}
+      }
+      return ctx.storage.sql.exec(q,...values)
+    }
   }
   async fetch(request) {
     const u = new URL(request.url)
+    if(u.pathname==='/internal/ready')return new Response(null,{status:204})
     const account = request.headers.get('X-Clacraft-Account')
     if (!/^[a-f0-9]{32}$/.test(account || '')) return new Response('Sign-in required', {status:401})
     const expiresAt = Number(request.headers.get('X-Clacraft-Expires'))
@@ -27,13 +39,24 @@ export class Valley extends DurableObject {
     const peers = this.ctx.getWebSockets()
     const compatible = peers.filter(peer => {
       const player = peer.deserializeAttachment()
+      if(player?.visitUntil&&player.visitUntil<=Date.now()){
+        if(peer.readyState===1)peer.close(4012,'resume live')
+        return false
+      }
       if (player?.kgsName && player.protocol === lobbyProtocol) return true
       if (peer.readyState === 1) peer.close(4005, 'refresh to join')
       return false
     })
     const [client, server] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(server)
-    join(server, compatible, this.sql, u, expiresAt, true, {animals:!spec.one,...spec,kgsName:name,protocol:lobbyProtocol,account})
+    const until=visitUntil()
+    try {
+      join(server,compatible,this.sql,u,expiresAt,true,{animals:!spec.one,...spec,kgsName:name,protocol:lobbyProtocol,account,
+        visit:until?visitFor(spec.code):null,visitUntil:until})
+    }catch(e){
+      if(!quotaError(e))throw e
+      server.close(4013,'storage quota')
+    }
     return new Response(null, { status: 101, webSocket: client })
   }
   webSocketMessage(ws, message) {
@@ -45,10 +68,17 @@ export class Valley extends DurableObject {
     }
     const spec = worldSpec(player.code)
     if (!spec || !lobbyWorlds.includes(spec.code)) { ws.close(4005, 'rejoin world'); return }
-    receive(ws, message, this.ctx.getWebSockets(), this.sql, {animals:!spec.one,...spec,account:player.account})
+    try{
+      receive(ws,message,this.ctx.getWebSockets(),this.sql,{animals:!spec.one,...spec,account:player.account})
+    }catch(e){
+      if(!quotaError(e))throw e
+      ws.close(4013,'storage quota')
+    }
   }
   webSocketClose(ws, code, reason) {
-    leave(ws, this.ctx.getWebSockets())
+    const peers=this.ctx.getWebSockets()
+    leave(ws,peers)
+    if(!peers.some(peer=>peer!==ws&&peer.readyState===1))checkpoint(this.sql)
     if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) ws.close(code, reason)
     else ws.close()
   }
@@ -146,16 +176,29 @@ async function presence(env, member) {
       return {code,names:null}
     }
   }))
-  return Response.json({worlds},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}})
+  return Response.json({worlds,...(visitUntil()?{visitUntil:visitUntil()}:{})},{headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}})
 }
 
+let probe
+async function checkVisits(env){
+  // No player identity, world content or database reads in monitoring.
+  if(!visitUntil())return {}
+  if(!probe||Date.now()-probe.time>300000){
+    const status=Promise.all(lobbyWorlds.map(async code=>{
+      try{return (await world(env,code).fetch('https://clacraft.internal/internal/ready')).ok&&!!visitFor(code)}
+      catch{return false}
+    }))
+    probe={time:Date.now(),status}
+  }
+  return {visitUntil:visitUntil(),visitReady:(await probe.status).every(Boolean)}
+}
 export default {
   async fetch(request, env) {
     const u = new URL(request.url)
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.16', rooms: !!env.VALLEYS })
+      return Response.json({ game: 'Clacraft', version: '1.0.17', rooms: !!env.VALLEYS, ...await checkVisits(env) },{headers:{'Cache-Control':'no-store'}})
     const wantPresence = u.pathname === '/api/presence'
     if (u.pathname !== '/api/room' && !wantPresence) return new Response('Not found', { status: 404 })
     if (wantPresence && request.method !== 'POST') return new Response('POST required',{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})

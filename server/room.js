@@ -38,7 +38,8 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     ws.close(4001, 'full')
     return
   }
-  const one = options.one ? getOrCreatePlot(sql, options.account) : null
+  const visit=options.visit
+  const one=options.one?(visit?{i:visit.onePlots[0].i,mined:0}:getOrCreatePlot(sql,options.account)):null
   if (options.one && !one) {
     ws.close(4001, 'no free sites')
     return
@@ -48,6 +49,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     name: options.kgsName || clean(url.searchParams.get('name'), 14) || '旅人',
     kgsName: !!options.kgsName,
     protocol: options.protocol,
+    ...(visit?{visitUntil:options.visitUntil}:{}),
     account: options.account,
     skin: Number(url.searchParams.get('skin')) & 7,
     pos: null,
@@ -60,7 +62,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     edit: 0
   }
   ws.serializeAttachment(p)
-  const epoch = memo(sql,'epoch',()=>Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise)
+  const epoch = visit?.epoch??memo(sql,'epoch',()=>Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise)
   send(ws, {
     t: 'hello',
     id: p.id,
@@ -71,10 +73,12 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
       .map((o) => o.deserializeAttachment())
       .filter(Boolean)
       .map(view),
+    ...(visit?{...visit,visitUntil:options.visitUntil,...(one?{one}:{})}:{
     changes: snapshot(sql),
     ...(isFarmWorld(options) ? {farms:farmSnapshot(sql),pastures:pastureSnapshot(sql)} : {}),
     ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
+    })
   })
   if (one?.fresh) broadcast(others, {t:'one-plot',i:one.i,pad:one.pad,b:one.b})
   broadcast(others, { t: 'join', ...view(p) })
@@ -102,6 +106,10 @@ export function receive(ws, data, peers, sql, options = {}) {
   } catch {
     ws.close(4002, 'invalid')
     return
+  }
+  if(p.visitUntil){
+    if(time>=p.visitUntil){ws.close(4012,'resume live');return}
+    if(!['move','gear','chat','ping'].includes(m?.t)){ws.serializeAttachment(p);return}
   }
   if (m?.t === 'move') {
     const a = m.pos
