@@ -12,7 +12,7 @@ const code = artifact.outputFiles[0].text.replace('import { DurableObject } from
 const {default:worker,Valley} = await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))
 const origin = 'https://clacraft.test'
 const expiresAt = new Date(Date.now()+60000).toISOString()
-const cookie = t => '__Host-clacraft='+t.repeat(43)
+const cookie = t => '__Host-clacraft=gp1_'+t.repeat(39)
 const result = (id='e',displayName='Ａｏ  太郎🌱') => Response.json({
  token:'q'.repeat(43),expiresAt,member:{id:id.repeat(64),name:'KGSプレイヤー a58510',displayName,attendanceNumber:8,avatar:'private'}
 })
@@ -21,9 +21,9 @@ const identity = (action, token, body) => new Request(origin+'/api/identity/'+ac
 function fakeEnv(hops, names = {a:'あお',b:'みどり'}) {
  return {KGS_ORIGIN:'https://kgs.test',KGS_CLACRAFT_INTEGRATION_SECRET:'mock-relay-key',KGS_AUTH:{async fetch(req){
   const d=await req.json()
-  if(new URL(req.url).pathname.endsWith('/login')){assert.equal(d.accountPin,'0134');return result()}
-  if(d.token[0]==='z')return new Response(null,{status:401})
-  return result(d.token[0],names[d.token[0]] ?? null)
+  assert.match(d.token,/^gp1_[A-Za-z0-9_-]{39}$/)
+  if(d.token[4]==='z')return new Response(null,{status:401})
+  return result(d.token[4],names[d.token[4]] ?? null)
  }},VALLEYS:{getByName(name){return {async fetch(req){hops.push({name,req});if(new URL(req.url).pathname==='/internal/presence')return Response.json({names:name===worldSpec(ONE_WORLD).storage?['あお']:['みどり']});return new Response('joined')}}}}}
 }
 test('both worlds require authentication and relay only the KGS display name',async()=>{
@@ -52,9 +52,16 @@ test('both worlds require authentication and relay only the KGS display name',as
 })
 test('login and session refresh use the KGS name without publishing other profile fields',async()=>{
  const hops=[],names={e:'Ａｏ  太郎🌱'},env=fakeEnv(hops,names)
- const response=await worker.fetch(identity('login',null,{cohortCode:'202511',attendanceNumber:'8',accountPin:'0134',attemptId:'a'.repeat(43)}),env)
- assert.equal(response.status,200);assert.match(response.headers.get('Set-Cookie'),/HttpOnly; SameSite=Strict/)
- assert.equal(response.headers.get('Cache-Control'),'no-store')
+ const request=site=>new Request(origin+'/api/kgs-play',{method:'POST',headers:{Origin:site,'Content-Type':'application/x-www-form-urlencoded'},body:'token=gp1_'+'e'.repeat(39)})
+ assert.equal((await worker.fetch(identity('login',null,{}),env)).status,401)
+ assert.equal((await worker.fetch(request('https://wrong.test'),env)).status,403)
+ const entry=await worker.fetch(request('https://kgs01.yosuke-gw.workers.dev'),env)
+ assert.equal(entry.status,303)
+ assert.equal(entry.headers.get('Set-Cookie').split(';')[0],cookie('e'))
+ assert.match(entry.headers.get('Set-Cookie'),/Secure; HttpOnly; SameSite=Lax/)
+ const response=await worker.fetch(identity('verify','e',{}),env)
+ assert.equal(response.status,200)
+ assert.match(response.headers.get('Cache-Control'),/no-store/)
  assert.deepEqual(await response.json(),{member:{name:'Ａｏ  太郎🌱',hasDisplayName:true,saveKey:'e'.repeat(32)}})
  assert.equal((await worker.fetch(identity('profile','e',{name:'あお'}),env)).status,404)
  assert.equal((await worker.fetch(identity('verify',null,{}),env)).status,401)
