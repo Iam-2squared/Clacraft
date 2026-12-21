@@ -1,5 +1,6 @@
 import { lobbyProtocol } from './lobby.js'
 import { validRoom } from './rules.js'
+const position = p => [p.x, p.y, p.z, p.yaw, p.pitch].map(v => Math.round(v * 1000) * 0.001)
 export function makeCode(creative) {
   const alpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   return (
@@ -17,7 +18,7 @@ export class Room {
     this.dispatch = dispatch
     const url = new URL('/api/room', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.search = new URLSearchParams({ room: code, skin, display: 'kgs', rev: String(lobbyProtocol) })
+    url.search = new URLSearchParams({ room: code, skin, display: 'kgs', rev: String(lobbyProtocol), actionPos: '1' })
     this.url = url
     this.attempts = 0
     this.timeShift = 0
@@ -26,6 +27,9 @@ export class Room {
   }
   connect() {
     this.online = false
+    this.actionPos = false
+    this.peers = new Set()
+    this.player = null
     this.lastPos = ''
     this.lastTick = -Infinity
     const socket = (this.socket = new WebSocket(this.url))
@@ -44,6 +48,19 @@ export class Room {
         this.epoch = m.epoch || m.time
         this.lastPing = Date.now()
         this.visitUntil=m.visitUntil||0
+        this.actionPos = m.actionPos === true
+        this.peers = new Set(m.players.map(peer => peer.id))
+      } else if (m.t === 'join') {
+        const wasAlone = !this.peers.size
+        this.peers.add(m.id)
+        if (this.actionPos && wasAlone) {
+          // Publish immediately, even when a background tab has no animation frames.
+          this.lastPos = ''
+          this.lastTick = -Infinity
+          if (this.player) this.tick(this.player, performance.now() / 1000, true)
+        }
+      } else if (m.t === 'leave') {
+        this.peers.delete(m.id)
       }
       this.dispatch(m)
     }
@@ -76,8 +93,24 @@ export class Room {
     this.lastPing=Date.now()
     return true
   }
+  action(p, now, message) {
+    // Retain the separate move for servers deployed before actionPos.
+    if (!this.actionPos) {
+      this.tick(p, now, true)
+      return this.send(message)
+    }
+    this.player = p
+    const pos = position(p)
+    const key = pos.join('/')
+    if (key === this.lastPos) return this.send(message)
+    if (!this.send({ ...message, pos })) return false
+    this.lastPos = key
+    this.lastTick = now
+    return true
+  }
   tick(p, now, force = false) {
     if (!this.online) return
+    this.player = p
     if(this.visitUntil&&Date.now()+this.timeShift>=this.visitUntil+1000){
       this.visitUntil=0
       this.socket.close(4012,'resume live')
@@ -87,8 +120,9 @@ export class Room {
       this.send({ t: 'ping' })
       this.lastPing = Date.now()
     }
+    if (this.actionPos && !this.peers.size) return
     if (!force && now - this.lastTick < 0.14) return
-    const pos = [p.x, p.y, p.z, p.yaw, p.pitch].map((v) => Math.round(v * 1000) * 0.001)
+    const pos = position(p)
     const key = pos.join('/')
     if (key !== this.lastPos && this.send({ t: 'move', pos })) {
       this.lastPos = key

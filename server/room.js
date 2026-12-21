@@ -30,7 +30,12 @@ export function send(ws, m) {
 }
 const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos, gear:p.gear })
 function broadcast(peers, msg, except) {
-  for (const peer of peers) if (peer !== except) send(peer, msg)
+  let payload
+  for (const peer of peers) {
+    if (peer === except || peer.readyState !== 1) continue
+    payload ??= JSON.stringify(msg)
+    try { peer.send(payload) } catch { /* disappearing peer */ }
+  }
 }
 export function join(ws, peers, sql, url, expiresAt, named = false, options = {}) {
   const others = [...peers].filter((p) => p !== ws && p.readyState === 1)
@@ -49,6 +54,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     name: options.kgsName || clean(url.searchParams.get('name'), 14) || '旅人',
     kgsName: !!options.kgsName,
     protocol: options.protocol,
+    actionPos: url.searchParams.get('actionPos') === '1',
     ...(visit?{visitUntil:options.visitUntil}:{}),
     account: options.account,
     skin: Number(url.searchParams.get('skin')) & 7,
@@ -65,6 +71,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
   const epoch = visit?.epoch??memo(sql,'epoch',()=>Array.from(sql('SELECT sunrise FROM valley WHERE id=1'))[0].sunrise)
   send(ws, {
     t: 'hello',
+    actionPos: p.actionPos,
     id: p.id,
     name: p.name,
     time: Date.now(),
@@ -72,7 +79,9 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     players: others
       .map((o) => o.deserializeAttachment())
       .filter(Boolean)
-      .map(view),
+      // A solo player may have moved since the last edit. Wait for their
+      // immediate join response instead of drawing them at a stale position.
+      .map(o => others.length === 1 && o.actionPos ? {...view(o),pos:null} : view(o)),
     ...(visit?{...visit,visitUntil:options.visitUntil,...(one?{one}:{})}:{
     changes: snapshot(sql),
     ...(isFarmWorld(options) ? {farms:farmSnapshot(sql),pastures:pastureSnapshot(sql)} : {}),
@@ -87,8 +96,7 @@ export function leave(ws, peers) {
   const p = ws.deserializeAttachment()
   if (p) broadcast(peers, { t: 'leave', id: p.id }, ws)
 }
-export function receive(ws, data, peers, sql, options = {}) {
-  const p = ws.deserializeAttachment()
+export function receive(ws, data, peers, sql, options = {}, p = ws.deserializeAttachment()) {
   if (!p || typeof data !== 'string' || data.length > 512) {
     ws.close(4002, 'invalid')
     return
@@ -111,7 +119,10 @@ export function receive(ws, data, peers, sql, options = {}) {
     if(time>=p.visitUntil){ws.close(4012,'resume live');return}
     if(!['move','gear','chat','ping'].includes(m?.t)){ws.serializeAttachment(p);return}
   }
-  if (m?.t === 'move') {
+  // A combined action must use the same validated pose as a standalone move.
+  // Never fall back to a stale in-range pose for an invalid combined action.
+  const combined = p.actionPos && ['edit','farm','feed','attack'].includes(m?.t) && m.pos !== undefined
+  if (m?.t === 'move' || combined) {
     const a = m.pos
     if (
       Array.isArray(a) &&
@@ -126,8 +137,16 @@ export function receive(ws, data, peers, sql, options = {}) {
     ) {
       p.pos = a
       broadcast(peers, { t: 'move', id: p.id, pos: a }, ws)
+    } else if (combined) {
+      ws.close(4002, 'invalid position')
+      return
     }
-  } else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
+    if (!combined) {
+      ws.serializeAttachment(p)
+      return
+    }
+  }
+  if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
     p.gear=appearance(null,m.items,m.items[5])
     broadcast(peers,{t:'gear',id:p.id,items:p.gear},ws)
   } else if(m?.t==='feed'&&isFarmWorld(options)){

@@ -69,7 +69,7 @@ export class Valley extends DurableObject {
     const spec = worldSpec(player.code)
     if (!spec || !lobbyWorlds.includes(spec.code)) { ws.close(4005, 'rejoin world'); return }
     try{
-      receive(ws,message,this.ctx.getWebSockets(),this.sql,{animals:!spec.one,...spec,account:player.account})
+      receive(ws,message,this.ctx.getWebSockets(),this.sql,{animals:!spec.one,...spec,account:player.account},player)
     }catch(e){
       if(!quotaError(e))throw e
       ws.close(4013,'storage quota')
@@ -198,7 +198,7 @@ export default {
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.17', rooms: !!env.VALLEYS, ...await checkVisits(env) },{headers:{'Cache-Control':'no-store'}})
+      return Response.json({ game: 'Clacraft', version: '1.0.18', rooms: !!env.VALLEYS, ...await checkVisits(env) },{headers:{'Cache-Control':'no-store'}})
     const wantPresence = u.pathname === '/api/presence'
     if (u.pathname !== '/api/room' && !wantPresence) return new Response('Not found', { status: 404 })
     if (wantPresence && request.method !== 'POST') return new Response('POST required',{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})
@@ -222,6 +222,7 @@ export default {
     if (u.searchParams.get('display') !== 'kgs' || u.searchParams.get('rev') !== String(lobbyProtocol)) return new Response('Refresh to join',{status:409})
     const shared = new URL(u)
     shared.search = new URLSearchParams({room:selected.code,skin:String(Number(u.searchParams.get('skin'))&7)})
+    if (u.searchParams.get('actionPos') === '1') shared.searchParams.set('actionPos','1')
     const hop = new Request(shared,{headers:{Upgrade:'websocket','X-Clacraft-Expires':String(member.expiresAt),'X-Clacraft-Account':member.saveKey,'X-Clacraft-Name':encodeURIComponent(member.name)}})
     return world(env,selected.code).fetch(hop)
   }

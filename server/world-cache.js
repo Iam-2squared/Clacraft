@@ -3,17 +3,31 @@
 import { H,W } from '../src/rules.js'
 const caches=new WeakMap()
 const maximum=60000
+// Row 0 holds a packed base. Positive IDs mark ranges of 1024 cell keys
+// edited since that base. Each range costs one marker, even for many edits.
+// The range width is part of the persistent format.
+const rangeSize=1024
+function markRange(row){
+  const id='(1 + '+row+'.i / '+rangeSize+')'
+  return 'INSERT INTO terrain_copy_v2(id) VALUES('+id+') ON CONFLICT(id) DO NOTHING;'
+}
 export function enableWorldCache(sql) {
   if(caches.has(sql))return
   const cache={values:new Map(),checkpoint:false,dirty:false}
   caches.set(sql,cache)
-  // Keep the original changes table for recovery/older releases. SQLite
-  // invalidates the packed copy in the same transaction as ANY terrain edit.
+  // Keep v1 invalidation working during a rollback. SQLite runs the v2
+  // triggers in the same transaction as changes, including writes by v1.
   try {
     sql('CREATE TABLE IF NOT EXISTS terrain_copy_v1 (id INTEGER PRIMARY KEY, n INTEGER NOT NULL, cells BLOB NOT NULL)')
     for(const op of ['INSERT','UPDATE','DELETE']){
       sql('CREATE TRIGGER IF NOT EXISTS terrain_copy_clear_'+op+' AFTER '+op+' ON changes BEGIN DELETE FROM terrain_copy_v1 WHERE id=1; END')
     }
+    sql('CREATE TABLE IF NOT EXISTS terrain_copy_v2 (id INTEGER PRIMARY KEY, n INTEGER, cells BLOB)')
+    for(const op of ['INSERT','UPDATE','DELETE']){
+      const mark=op==='DELETE'?markRange('OLD'):markRange('NEW')
+      sql('CREATE TRIGGER IF NOT EXISTS terrain_range_'+op+' AFTER '+op+' ON changes BEGIN '+mark+' END')
+    }
+    sql('CREATE TRIGGER IF NOT EXISTS terrain_range_move AFTER UPDATE OF i ON changes WHEN OLD.i != NEW.i BEGIN '+markRange('OLD')+' END')
     cache.checkpoint=true
   } catch(e) {
     if(!/trigger|not authorized|not supported/i.test(String(e)))throw e
@@ -41,16 +55,40 @@ function unpack(row){
   }
   return result
 }
+function restore(sql,cache){
+  const saved=unpack(Array.from(sql('SELECT n,cells FROM terrain_copy_v2 WHERE id=0'))[0])
+  if(!saved)return null
+  const dirty=new Set(Array.from(sql('SELECT id FROM terrain_copy_v2 WHERE id>0'),r=>r.id))
+  if(!dirty.size)return saved
+  // Also remove cells deleted or moved by an older release. CROSS JOIN
+  // keeps the small range list on the outside of each primary key lookup.
+  for(const i of saved.keys())if(dirty.has(1+Math.floor(i/rangeSize)))saved.delete(i)
+  let refreshed=0
+  for(const {i,b} of sql('SELECT c.i,c.b FROM terrain_copy_v2 d CROSS JOIN changes c '+
+    'WHERE d.id>0 AND c.i>=(d.id-1)*? AND c.i<d.id*?',rangeSize,rangeSize)){
+    saved.set(i,b)
+    refreshed++
+  }
+  cache.dirty=true
+  // Long-running worlds may sleep repeatedly with no final socket close.
+  cache.repack=refreshed>=rangeSize || dirty.size>=32
+  return saved
+}
 export function terrain(sql){
-  return memo(sql,'terrain',()=>{
-    const cache=caches.get(sql)
-    if(cache?.checkpoint){
-      const saved=unpack(Array.from(sql('SELECT n,cells FROM terrain_copy_v1 WHERE id=1'))[0])
-      if(saved)return saved
+  const cache=caches.get(sql)
+  if(cache?.values.has('terrain'))return cache.values.get('terrain')
+  const restored=cache?.checkpoint && restore(sql,cache)
+  const map=restored || (cache?.checkpoint && unpack(Array.from(sql('SELECT n,cells FROM terrain_copy_v1 WHERE id=1'))[0])) ||
+    new Map(Array.from(sql('SELECT i,b FROM changes'),r=>[r.i,r.b]))
+  if(cache){
+    cache.values.set('terrain',map)
+    // Bootstrap once, before an idle connection can hibernate without a close.
+    if(cache.checkpoint&&(!restored||cache.repack)){
       cache.dirty=true
+      if(map.size>=rangeSize)checkpoint(sql)
     }
-    return new Map(Array.from(sql('SELECT i,b FROM changes'),r=>[r.i,r.b]))
-  })
+  }
+  return map
 }
 export function checkpoint(sql){
   const cache=caches.get(sql), map=cache?.values.get('terrain')
@@ -62,9 +100,12 @@ export function checkpoint(sql){
     data.setUint32(offset,i*256+b,true)
     offset+=4
   }
-  // This optional row is written when play ends, never on each block.
-  sql('INSERT OR REPLACE INTO terrain_copy_v1(id,n,cells) VALUES(1,?,?)',map.size,new Uint8Array(data.buffer))
+  // Replace the base before clearing markers. Replaying an extra range
+  // against the new base is harmless, even after an interrupted checkpoint.
+  sql('INSERT OR REPLACE INTO terrain_copy_v2(id,n,cells) VALUES(0,?,?)',map.size,new Uint8Array(data.buffer))
+  sql('DELETE FROM terrain_copy_v2 WHERE id>0')
   cache.dirty=false
+  cache.repack=false
   return true
 }
 export function blockAt(sql,i){

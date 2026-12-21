@@ -319,6 +319,7 @@ function respawn(heal) {
   game.p = createPlayer(game.world,bed)
   if(game.visitUntil)game.p.flight=true
   if (!heal) game.p.health = hp
+  room?.tick(game.p, now(), true)
   changed = true
   save()
   return !!bed
@@ -1419,8 +1420,7 @@ function edit(i, b) {
       }
       return
     }
-    room.tick(game.p, now(), true)
-    if (room.send({ t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) {
+    if (room.action(game.p, now(), {t:'edit', i, b, old:game.world.blocks[i], ...(isOwnCore ? {mined:game.one.mined} : {}) })) {
       pending.set(i,b)
       if(b)pendingSlot.set(i,game.slot)
       else if(!game.creative)pendingWear.set(i,miningTool(game.stock,game.slot,game.world.blocks[i]))
@@ -1451,8 +1451,7 @@ function requestFarm(action, i, seed) {
     farmNotice('種がありません。')
     return
   }
-  room.tick(game.p,now(),true)
-  if (room.send({t:'farm',action,i,...(seed ? {seed} : {})})) {
+  if (room.action(game.p, now(), {t:'farm',action,i,...(seed ? {seed} : {})})) {
     pending.set(i,seed||0)
     if (seed) game.farmSlots.set(i,game.slot)
   }
@@ -1483,8 +1482,7 @@ function feed(target){
     return
   }
   if(!game.creative&&!(game.stock.slots[game.slot]?.n>0))return
-  room.tick(game.p,now(),true)
-  if(room.send({t:'feed',i,food,member,revision:pen?.revision??0})){
+  if(room.action(game.p, now(), {t:'feed',i,food,member,revision:pen?.revision??0})){
     pending.set('feed',{i,food,slot:game.slot})
     swing()
   }
@@ -1622,13 +1620,12 @@ function actionStart(kind) {
       controls.mine = false
       controls.single = null
       controls.progress = 0
-      room.tick(game.p, now(), true)
       if(view.fauna.get(target)?.state.home){
         farmNotice('エサ箱の動物です。エサを持って世話ができます')
         return
       }
       const held=chosen(),seq=++strikeId
-      if(room.send({t:'attack',id:target,held,seq})){
+      if(room.action(game.p, now(), {t:'attack',id:target,held,seq})){
         if(!game.creative&&spec(held)?.role==='sword')pendingWear.set('s'+seq,{b:held,i:game.slot})
         swing()
       }
@@ -1715,7 +1712,6 @@ function tick(t, dt) {
     k = c.keys
   if (room) {
     game.phase = (0.17 + (Date.now() + room.timeShift - room.epoch) / (1000 * DAY)) % 1
-    room.tick(p, t)
   } else if (active()) game.phase = (game.phase + dt / DAY) % 1
   if (active()) {
     const input = {
@@ -1756,6 +1752,8 @@ function tick(t, dt) {
     if (input.f || input.s || input.jump || input.sneak || p.vy || oldHP !== p.health) changed = true
     actions(t, dt)
   }
+  // Actions already include this frame's pose. Only send a separate move if needed.
+  room?.tick(game.p, t)
   if (game.farms?.size && t >= (game.nextFarmCheck || 0)) {
     game.nextFarmCheck=t+0.7
     const serverNow=Date.now()+(room?.timeShift||0)
