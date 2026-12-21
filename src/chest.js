@@ -10,6 +10,17 @@ export const chestStackLimit = stackLimit
 export const validChestCell = i => Number.isInteger(i) && i >= W * W && i < W * W * H
 export const emptyChest = () => Array(chestSlots).fill(null)
 
+export function restoreStorageSlots(items) {
+  const slots = emptyChest()
+  // Preserve valid counts on old saves, rather than clipping records when an
+  // item-specific stack limit changes. New transfers obey the limit.
+  for (let j = 0; j < chestSlots; j++) {
+    const item=items[j], b=inventoryShape(item?.b)
+    if (canStoreChest(b) && Number.isSafeInteger(item?.n) && item.n>0) slots[j]={b,n:item.n,...retainedWear(item)}
+  }
+  return slots
+}
+
 // An account's inventory and these records are stored in the same world save.
 // One record is tied to a block index, not to a global shared stash.
 export function restoreChests(data) {
@@ -18,13 +29,7 @@ export function restoreChests(data) {
   for (const [key, record] of Object.entries(data)) {
     const i = Number(key)
     if (!validChestCell(i) || !record || !Array.isArray(record.slots)) continue
-    const slots = emptyChest()
-    // Preserve valid counts on old saves, rather than clipping records when an
-    // item-specific stack limit changes. New transfers obey the limit.
-    for (let j = 0; j < chestSlots; j++) {
-      const item=record.slots[j], b=inventoryShape(item?.b)
-      if (canStoreChest(b) && Number.isSafeInteger(item?.n) && item.n>0) slots[j]={b,n:item.n,...retainedWear(item)}
-    }
+    const slots = restoreStorageSlots(record.slots)
     if (slots.some(Boolean)) result[i]={slots,recover:record.recover === true}
   }
   return result

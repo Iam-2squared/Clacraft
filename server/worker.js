@@ -198,7 +198,7 @@ export default {
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
     if(action) return identity(request,env,action)
     if (u.pathname === '/api/health')
-      return Response.json({ game: 'Clacraft', version: '1.0.19', rooms: !!env.VALLEYS, ...await checkVisits(env) },{headers:{'Cache-Control':'no-store'}})
+      return Response.json({ game: 'Clacraft', version: '1.0.20', rooms: !!env.VALLEYS, ...await checkVisits(env) },{headers:{'Cache-Control':'no-store'}})
     const wantPresence = u.pathname === '/api/presence'
     if (u.pathname !== '/api/room' && !wantPresence) return new Response('Not found', { status: 404 })
     if (wantPresence && request.method !== 'POST') return new Response('POST required',{status:405,headers:{Allow:'POST','Cache-Control':'no-store'}})

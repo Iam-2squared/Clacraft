@@ -1,9 +1,10 @@
-import {names, storableItem} from './rules.js'
+import {names, storableItem, coords} from './rules.js'
+import {chestSlots} from './chest.js'
 import {transfer,stackLimit} from './item-slots.js'
 import {accepts,advanceKiln,smelting,recipeFor,fuelMs} from './furnace.js'
 
 const bagOrder=Array.from({length:36},(_,i)=>(i+9)%36)
-const gridOrder=Array.from({length:27},(_,i)=>i)
+const gridOrder=Array.from({length:chestSlots},(_,i)=>i)
 export function stationMove(bag,slots,kiln,from,to,count=Infinity){
   const source=from.bag?bag:slots, target=to.bag?bag:slots
   const a=source[from.i], b=target[to.i]
@@ -34,33 +35,42 @@ const same=(a,b)=>a?.bag===b.bag&&a?.i===b.i
 const address=el=>({bag:el.dataset.zone==='bag',i:Number(el.dataset.index)})
 const cell=(i,bag=false,extra='')=>'<button type="button" class="bin" data-zone="'+(bag?'bag':'machine')+
   '" data-index="'+i+'" '+(bag?'data-bag-slot="'+i+'"':extra)+'></button>'
-const grid=(ids,bag=true)=>'<div class="bin-grid">'+ids.map(i=>cell(i,bag,'data-chest-slot="'+i+'"')).join('')+'</div>'
+const grid=(ids,zone='bag')=>'<div class="bin-grid">'+ids.map(i=>cell(i,zone==='bag','data-'+zone+'-slot="'+i+'"')).join('')+'</div>'
 const furnaceLayout='<div class="smelter"><div class="hopper">'+cell(0,false,'id="furnaceInput"')+
   '<div class="fire"><i></i></div>'+cell(1,false,'id="furnaceFuel"')+'</div>'+
   '<div class="heat-arrow" role="progressbar" aria-label="精錬の進み具合" aria-valuemin="0" aria-valuemax="100"><i></i></div>'+
   cell(2,false,'id="collectFurnace"')+'</div>'
-export function stationHTML(i,kiln){
-  return '<div class="station-panel" data-chest-cell="'+i+'"><div class="panel-title"><span>'+(kiln?'かまど':'チェスト')+
+export const stationTitles={chest:'チェスト',crate:'木箱',furnace:'かまど',chestRecovery:'中身の回収'}
+const moveControls='<button id="oneItem">1個</button><button id="halfItems">半分</button><button id="quickItems">移動</button>'
+const recoveryControls='<button id="takeMode"></button><button id="prevBox" aria-label="前のチェスト">◀</button>'+
+  '<span id="boxPage"></span><button id="nextBox" aria-label="次のチェスト">▶</button>'
+export function stationHTML(i,kiln,kind=kiln?'furnace':'chest'){
+  return '<div class="station-panel" data-station-cell="'+i+'"><div class="panel-title"><span>'+stationTitles[kind]+
     '</span><span class="station-info" role="status"></span><button id="done" aria-label="閉じる">×</button></div>'+
-    (kiln?furnaceLayout:grid(gridOrder,false))+
-    '<div class="bag-title">インベントリ<span class="panel-choice" hidden><button id="oneItem">1個</button>'+
-    '<button id="halfItems">半分</button><button id="quickItems">移動</button></span></div>'+
+    (kiln?furnaceLayout:grid(gridOrder,kind==='crate'?'crate':'chest'))+
+    '<div class="bag-title">インベントリ<span class="panel-choice" hidden>'+
+    (kind==='chestRecovery'?recoveryControls:moveControls)+'</span></div>'+
     grid(bagOrder.slice(0,27))+'<div class="bar-gap"></div>'+grid(bagOrder.slice(27))+'</div>'
 }
-export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,commit,toast,creative}){
+export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,commit,toast,creative,kind='chest',recovery}){
   const buttons=[...dlg.querySelectorAll('.bin')], info=dlg.querySelector('.station-info')
   const choices=dlg.querySelector('.panel-choice')
   const get=addr=>(addr.bag?bag:slots)[addr.i]
-  let picked=null,amount=Infinity,drag=null
-  const unpick=()=>{picked=null;amount=Infinity}
+  const one=dlg.querySelector('#oneItem'),half=dlg.querySelector('#halfItems')
+  let picked=null,amount=Infinity,drag=null,split=null
+  const unpick=()=>{picked=null;amount=Infinity;split=null}
   const text=(el,s)=>{if(el.textContent!==s)el.textContent=s}
   function paint(){
     if(picked&&!get(picked))unpick()
-    choices.hidden=!picked
+    choices.hidden=!picked&&!recovery
+    if(!choices.hidden&&!recovery){
+      one.setAttribute('aria-pressed',String(split===one))
+      half.setAttribute('aria-pressed',String(split===half))
+    }
     const src=picked&&get(picked)
     for(const button of buttons){
       const addr=address(button),s=get(addr)
-      const label=addr.bag?'持ち物 '+(addr.i+1):kiln?['材料','燃料','完成品'][addr.i]:'チェスト '+(addr.i+1)
+      const label=addr.bag?'持ち物 '+(addr.i+1):kiln?['材料','燃料','完成品'][addr.i]:stationTitles[kind]+' '+(addr.i+1)
       const title=label+' ・ '+(s?names[s.b]+' ×'+s.n:'空')
       if(button.title!==title||button.dataset.wear!==String(s?.wear)){
         button.title=title
@@ -72,6 +82,8 @@ export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,comm
       button.classList.toggle('possible',!!(src&&kiln&&!addr.bag&&accepts(addr.i,src.b)&&!same(picked,addr)))
     }
     if(src)text(info,names[src.b]+' ×'+Math.min(amount,src.n))
+    else if(kind==='crate')text(info,'自分専用　'+slots.filter(Boolean).length+' / '+slots.length)
+    else if(recovery)text(info,'座標 '+coords(recovery.i).join(' / '))
     else if(!kiln)text(info,'')
     if(kiln)meter()
   }
@@ -94,9 +106,13 @@ export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,comm
     if(advanceKiln(kiln,Date.now())){unpick();commit();paint()}
     else meter()
   }
-  function select(addr,n=Infinity){
-    if(!get(addr))return
-    picked=addr;amount=n;paint()
+  function select(addr,part=null){
+    const s=get(addr)
+    if(!s)return
+    split=part===split?null:part
+    picked=addr
+    amount=split===one?1:split===half?Math.ceil(s.n/2):Infinity
+    paint()
   }
   function move(from,to,quick=false,n=Infinity){
     if(!valid())return
@@ -116,8 +132,35 @@ export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,comm
     tick(true)
     if(quick||(!picked&&kiln&&!addr.bag&&addr.i===2))return move(addr,null,true)
     if(same(picked,addr)){unpick();paint();return}
-    if(!picked)return select(addr,right?Math.ceil((get(addr)?.n||1)/2):Infinity)
+    if(!picked)return select(addr,right?half:null)
     move(picked,addr,false,right?1:amount)
+  }
+  dlg.querySelector('#done').onclick=close
+  if(recovery){
+    // Recovery only takes items out. Do not allow deposits or swaps here.
+    let bulk=recovery.bulk
+    const mode=dlg.querySelector('#takeMode')
+    const indicate=()=>{
+      mode.textContent=bulk?'まとめて':'1個ずつ'
+      mode.setAttribute('aria-pressed',String(bulk))
+    }
+    mode.onclick=()=>{bulk=!bulk;indicate()}
+    indicate()
+    const page=dlg.querySelector('#boxPage')
+    page.textContent=(recovery.page+1)+'/'+recovery.count
+    page.hidden=recovery.count===1
+    for(const [selector,delta] of [['#prevBox',-1],['#nextBox',1]]){
+      const button=dlg.querySelector(selector)
+      button.hidden=page.hidden
+      button.onclick=()=>recovery.turn(delta,bulk)
+    }
+    for(const button of buttons){
+      const addr=address(button)
+      if(addr.bag||!slots[addr.i])button.disabled=true
+      else button.onclick=e=>recovery.take(addr.i,bulk||e.shiftKey)
+    }
+    paint()
+    return
   }
   for(const button of buttons){
     const addr=address(button)
@@ -144,9 +187,8 @@ export function bindStation({dlg,bag,slots,kiln,item,durability,close,valid,comm
     }
     button.oncontextmenu=e=>{e.preventDefault();activate(addr,false,true)}
   }
-  dlg.querySelector('#done').onclick=close
-  dlg.querySelector('#oneItem').onclick=()=>{if(picked)select(picked,1)}
-  dlg.querySelector('#halfItems').onclick=()=>{if(picked)select(picked,Math.ceil(get(picked).n/2))}
+  one.onclick=()=>{if(picked)select(picked,one)}
+  half.onclick=()=>{if(picked)select(picked,half)}
   dlg.querySelector('#quickItems').onclick=()=>{if(picked)move(picked,null,true,amount)}
   paint()
   return tick

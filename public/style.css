@@ -1383,12 +1383,6 @@ input, select, textarea { font-size: max(16px, 1em); }
   .inventory .catalog-results { flex:1; overflow:auto; touch-action:pan-y; }
   .inventory .catalog-results>.grid, .inventory .catalog-results>.crafts { overflow:visible; }
 }
-.crate-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start}
-.crate-columns h3 {font-size:.8rem;margin:0 0 6px}
-.crate-columns button {width:100%;font-size:.77rem;justify-content:start;gap:4px;white-space:normal}
-.crate-columns button b {margin-left:auto;white-space:nowrap}
-.crate-columns button:disabled {opacity:.48}
-.crate-columns section {min-width:0;max-height:42dvh;overflow:auto;touch-action:pan-y;display:grid;gap:4px}
 .catalog-toolbar select { min-width:72px; width:auto; min-height:38px; max-width:100%; padding-inline:7px; }
 
 /* The kiln reads like a three-slot machine on phones as well as desktop. */
@@ -1581,21 +1575,6 @@ input, select, textarea { font-size: max(16px, 1em); }
   .stock-actions {grid-column:1/-1}
 }
 
-.chest-storage-grid,.chest-bag-grid {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:2px}
-.chest-storage-grid button.cell,.chest-bag-grid button.cell {
-  min-width:0;min-height:0;aspect-ratio:1;padding:2px;position:relative;
-  background:#8d8f90;border:2px solid #555;border-right-color:#d6d8d7;border-bottom-color:#d6d8d7;
-}
-.chest-storage-grid button.cell::before,.chest-bag-grid button.cell::before {display:none}
-.chest-storage-grid button.cell img,.chest-bag-grid button.cell img {width:90%;height:90%;object-fit:contain}
-.chest-storage-grid button.cell b,.chest-bag-grid button.cell b {position:absolute;bottom:0;right:2px;color:white;text-shadow:1px 1px #222;font-size:clamp(9px,2vw,14px)}
-.chest-bag-grid button.cell.selected {background:#899f53}
-.chest-bag-grid p {grid-column:1/-1;margin:0}
-.chest-header {display:flex;align-items:center;justify-content:space-between}
-.chest-header h3,.chest-recovery h3 {font-size:1rem;margin:0}
-.chest-header label {font-size:.88rem}
-.chest-header input,.chestRecovery input {min-height:15px}
-.chest-recovery {display:grid;gap:.4rem}
 
 /* These overlays have no effect on the slot or portrait dimensions. */
 .wear{position:absolute;pointer-events:none}
@@ -1647,6 +1626,9 @@ input, select, textarea { font-size: max(16px, 1em); }
 
 /* Both storage and cooking use the same backpack and quick bar. */
 #shade:has(.station-window) {
+  height:100dvh;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
   background:#07091092;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   touch-action:none
@@ -1656,6 +1638,7 @@ input, select, textarea { font-size: max(16px, 1em); }
     calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px)/9.23));
   --rim:clamp(2px,calc(var(--s)*.08),4px);
   width:max-content;
+  max-height:100%;
   padding:calc(var(--s)*.28);
   border:3px solid #131314;
   border-radius:4px;
@@ -1677,15 +1660,19 @@ input, select, textarea { font-size: max(16px, 1em); }
 }
 #dialog.station-window button:before {display:none}
 .station-panel .panel-title,.station-panel .bag-title {
-  display:flex;align-items:center;height:calc(var(--s)*.69);white-space:nowrap
+  display:flex;align-items:center;height:calc(var(--s)*.775);white-space:nowrap
 }
-.station-panel .panel-title {height:calc(var(--s)*.59);margin-top:calc(var(--s)*-.073)}
+.station-panel .panel-title {height:calc(var(--s)*.68);margin-top:calc(var(--s)*-.073)}
 .station-panel .station-info {margin-left:auto;font-size:.78em;max-width:55%;overflow:hidden;text-overflow:ellipsis}
-#dialog.station-window #done {width:calc(var(--s)*.78);height:100%;font:bold 1.3em/1 monospace}
-.station-panel .panel-choice {display:flex;margin-left:auto;gap:3px;height:88%}
-#dialog.station-window .panel-choice button {padding:0 .7em;background:#eee;font-size:.78em;box-shadow:inset 1px 1px white,inset -2px -2px #656566}
+#dialog.station-window #done {width:var(--s);height:100%;font:bold 1.3em/1 monospace}
+#dialog.station-window #done:after {content:"";position:absolute;inset:calc(var(--s)*-.16) 0 0}
+.station-panel .panel-choice {display:flex;margin-left:auto;gap:3px;height:91%}
+#dialog.station-window .panel-choice button {padding:0 .7em;min-width:calc(var(--s)*.88);background:#eee;font-size:.78em;box-shadow:inset 1px 1px white,inset -2px -2px #656566}
 #dialog.station-window .panel-choice button:active,#dialog.station-window #done:hover {background:#aaa}
 .station-panel .bin-grid {display:grid;grid-template-columns:repeat(9,var(--s));gap:0}
+#dialog.station-window .panel-choice button[aria-pressed="true"] {background:#d9ecc5;box-shadow:inset 1px 1px #525c44,inset -1px -1px white}
+#dialog.station-window .panel-choice #boxPage {align-self:center;font-size:.75em}
+#dialog.station-window .bin:disabled {opacity:1;cursor:default}
 .station-panel .bar-gap {height:calc(var(--s)*.24)}
 #dialog.station-window .bin {
   width:var(--s);height:var(--s);background:#8b8b8b;
@@ -1696,7 +1683,7 @@ input, select, textarea { font-size: max(16px, 1em); }
 #dialog.station-window .bin b {position:absolute;bottom:4%;right:6%;color:white;text-shadow:2px 2px #303030;font:bold 1.04em/1 monospace;pointer-events:none}
 #dialog.station-window .bin.possible {outline:2px solid #a0ce85}
 #dialog.station-window .bin:focus-visible {outline:2px solid #13396c}
-@media (hover:hover) {#dialog.station-window .bin:hover {background:#bcbcbc}}
+@media (hover:hover) {#dialog.station-window .bin:enabled:hover {background:#bcbcbc}}
 #dialog.station-window .bin.picked {outline:2px solid #fff;background:#718690}
 .station-panel .smelter {display:flex;justify-content:center;gap:calc(var(--s)*.68);align-items:center;height:calc(3*var(--s))}
 .station-panel .fire,.station-panel .heat-arrow {position:relative;background:#898989}
