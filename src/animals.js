@@ -1,3 +1,5 @@
+import { B } from './rules.js'
+export const animalDrops=Object.freeze({pig:B.pork,sheep:B.mutton,rabbit:B.rabbitMeat})
 // Anchors sit on open ground in the survival seed. The flat world reuses the
 // same locations at its single grass level. Names and health are game-only.
 const anchors = [

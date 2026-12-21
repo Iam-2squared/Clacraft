@@ -1,5 +1,8 @@
 // Small palette-indexed sprites, independent of the terrain's cube projections.
 const sprites={
+  chop:['','','     ......','   ..wwwwww..','  .ww+++++++w.',' .w+++oo+++++.',' .+++o++o++oo.',' .++o++++oo+o.',' .++++++o++o.',' .w+++oo++o.','  .w++++oo.','   .wooo..','    ....'],
+  cutlet:['','        ....','       .w+++.','     ..w++++o.','    .ww++xx+o.','   .w+++xg++o.','   .+++++++o.','    .+++ooo.','    .xoo...','   .xx..',' ...x.',' .xx.','  .xx.','   ..'],
+  haunch:['','         ..','        .xx.','       .xx..','     ...x.','    .ww++.','  ..w++++o.',' .w++++++o.',' .++oo+++o.',' .+++++oo.',' .woooo..',' .x....',' .xx.','  ..'],
   guard:['      gg','    ggwwgg','  ggww+++ogg',' ggww++++oogg',' gww++xx++oog',' gw++xxxx+oog',' g+++xxxx+oog',' go+++xx++oog',' go+++++++oog','  go++++ooog','   goooooog','    goooog','     goog','      gg'],
   flour:['','    ......','    .ww++.','     .gg.','    .hhho.','   .w+++++.','  .w+++++++.',' .w++ghgh+++.',' .w+++hg++++.',' .+++ghgh+++.',' .oo++h+++oo.','  .oooooo...','   ......'],
   pie:['','','','    ......','  ..++++++..',' .+h+w+h+w++.','.+w+h+w+h+w++.','.++w+h+w+h+++.','.hhhhhhhhhhhh.',' .++++++++++.','  .oooooooo.','   ........'],

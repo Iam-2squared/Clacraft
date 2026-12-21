@@ -37,6 +37,8 @@ export function saveGame(game, player) {
     creativeArmor:game.creativeArmor,
     ...(Number.isInteger(game.bed)?{bed:game.bed}:{}),
     furnace: game.furnace ?? null,
+    kilns: game.kilns,
+    utility: game.utility,
     ...(game.chests ? {chests:game.chests} : {}),
     ...(game.stash ? {stash:game.stash} : {}),
     changes: game.room ? [] : [...world.changes]

@@ -1,3 +1,4 @@
+import {animalDrops} from '../src/animals.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { blocks } from '../src/block-catalog.js'
@@ -35,6 +36,7 @@ test('new catalog IDs and display groups are unique, placeable, solid and covere
 
 test('late One Block alone provides renewable ingredients for all new workbench and furnace blocks', () => {
   const attainable = new Set(Array.from({length:100},(_,i)=>oneMaterial(72+i)))
+  for(const b of Object.values(animalDrops))attainable.add(b)
   const fuels = [B.board,B.log,B.charcoal]
   let before
   do {

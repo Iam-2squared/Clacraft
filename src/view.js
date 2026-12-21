@@ -1,10 +1,11 @@
+import {playerRay} from './combat.js'
 import { herdAnimals } from './pasture.js'
 import {gearSpecs} from './expansion.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { clamp, hash } from './world.js'
 import { Terrain, terrainMaterials } from './mesh.js'
-import { solid, wet } from './rules.js'
+import { solid, wet, coords } from './rules.js'
 import { eyeY } from './player.js'
 import { aliveAnimal, animalKinds, animalRay, animalReach, animalPose } from './animals.js'
 
@@ -186,6 +187,23 @@ function animalModel(kind) {
   root.add(shadow)
   return root
 }
+// A shared 8 by 7 pixel fire fits inside the opening on each furnace face.
+function fireModel(){
+  const pixels=new Uint8Array(8*7*4)
+  const palette=[0x301f22,0x931e0a,0xf35011,0xff9620,0xffdf52,0xffffb9]
+  const rows=['23333232','34455443','23445542','12344332','01233210','00120100','00010000']
+  rows.forEach((row,y)=>[...row].forEach((c,x)=>{
+    const rgb=palette[c]
+    pixels.set([rgb>>16,(rgb>>8)&255,rgb&255,255],4*(y*8+x))
+  }))
+  const map=new T.DataTexture(pixels,8,7)
+  map.colorSpace=T.SRGBColorSpace
+  map.needsUpdate=true
+  const planes=[0,1,2,3].map(side=>new T.PlaneGeometry(.5,7/16).translate(0,6.5/16,.501).rotateY(side*Math.PI/2))
+  const geo=mergeGeometries(planes)
+  for(const p of planes)p.dispose()
+  return new T.Mesh(geo,new T.MeshBasicMaterial({map}))
+}
 const hitInk = colorMat('#f38760')
 export class View {
   constructor(canvas, atlas) {
@@ -215,6 +233,7 @@ export class View {
     this.players = new Map()
     this.wildlife = []
     this.fauna = new Map()
+    this.fires = new Map()
     this.faunaClock = 0
     this.dust = []
     this.quality = 1
@@ -232,7 +251,23 @@ export class View {
     this.camera.aspect = innerWidth / innerHeight
     this.camera.updateProjectionMatrix()
   }
+  showFire(i,until){
+    const prior=this.fires.get(i)
+    if(until<=Date.now()){
+      if(prior)prior.entity.removeFromParent()
+      this.fires.delete(i)
+      return
+    }
+    if(prior){prior.until=until;return}
+    this.flame??=fireModel()
+    const entity=this.flame.clone(),[x,y,z]=coords(i)
+    entity.position.set(x+.5,y,z+.5)
+    this.scene.add(entity)
+    this.fires.set(i,{entity,until})
+  }
   setWorld(w, menu) {
+    for(const {entity} of this.fires.values())entity.removeFromParent()
+    this.fires.clear()
     this.clearAnimals()
     if (this.terrain) this.terrain.dispose()
     for (const e of [...this.wildlife, ...this.dust]) e.removeFromParent()
@@ -291,7 +326,7 @@ export class View {
     document.getElementById('labels').append(tag)
     this.scene.add(entity)
     entity.visible = false
-    this.players.set(id, { entity, tag, pos: null })
+    this.players.set(id, { entity, tag, pos: null, pvp:!!info.pvp })
     if (info.pos) this.move(id, info.pos)
     if(info.gear)this.gear(id,info.gear)
   }
@@ -362,8 +397,14 @@ export class View {
     for(const state of herd)this.animal(state)
   }
   animal(item, hurt = false) {
-    if (!item || !Number.isInteger(item.id) || item.id < 0 || (item.id>=64&&!Number.isInteger(item.home)) || !Object.hasOwn(animalKinds,item.kind)) return
-    const prior = this.fauna.get(item.id)
+    if (!item || !Number.isInteger(item.id) || item.id < 0 || (item.id>=64&&!item.wild&&!Number.isInteger(item.home)) || !Object.hasOwn(animalKinds,item.kind)) return
+    let prior = this.fauna.get(item.id)
+    if(prior&&(prior.state.kind!==item.kind||item.route?.length===0)){
+      prior.entity.removeFromParent()
+      this.fauna.delete(item.id)
+      prior=null
+    }
+    if(item.route?.length===0)return
     if (prior) {
       if (hurt) prior.flash = performance.now() + 170
       prior.state = item
@@ -380,7 +421,31 @@ export class View {
   validAnimal(a) {
     const x = Math.floor(a.x), z = Math.floor(a.z), above = this.world.get(x,a.y,z)
     const upper=this.world.get(x,a.y+1,z)
-    return solid(this.world.get(x,a.y-1,z)) && !solid(above) && !wet(above) && (!a.home||(!above&&!upper))
+    return solid(this.world.get(x,a.y-1,z)) && !solid(above) && !wet(above) && (!(a.home||a.wild)||(!above&&!upper))
+  }
+  hitPlayer(id){
+    const p=this.players.get(id)
+    if(!p)return
+    p.flashUntil=performance.now()+180
+    if(!p.flashing){
+      p.flashing=[]
+      p.entity.traverse(o=>{
+        if(!o.isMesh)return
+        p.flashing.push([o,o.material])
+        o.material=hitInk
+      })
+    }
+  }
+  playerTarget(reach){
+    if(this.menu||!this.players.size)return null
+    const origin=this.camera.position.toArray(),dir=this.camera.getWorldDirection(new T.Vector3()).toArray()
+    let best=null
+    for(const [id,p] of this.players){
+      if(!p.pvp||!p.pos||!p.entity.visible)continue
+      const d=playerRay(origin,dir,p.entity.position.toArray())
+      if(d<reach){best={id,dist:d};reach=d}
+    }
+    return best
   }
   animalTarget(reach = animalReach) {
     if (this.menu || !(reach > 0)) return null
@@ -410,6 +475,14 @@ export class View {
     const underwater = wet(this.world.get(Math.floor(x), Math.floor(y), Math.floor(z)))
     const range = menu ? 126 : [45, 73, 107][this.quality]
     if (!menu) this.terrain.update(x, z, range, 5)
+    if(this.fires.size){
+      const at=Date.now()
+      this.flame.material.color.setRGB(1,.92+.08*Math.sin(time*17),.84+.16*Math.cos(time*11))
+      for(const [i,f] of this.fires){
+        if(at>=f.until)this.showFire(i,0)
+        else f.entity.visible=f.entity.position.distanceToSquared(cam.position)<range*range
+      }
+    }
     const sky = this.sky.material.uniforms
     const elevation = menu ? 0.7 : Math.sin(phase * Math.PI * 2)
     const day = menu ? 1 : clamp(0.44 + elevation * 1.9, 0.047, 1)
@@ -470,6 +543,10 @@ export class View {
       if (!p.pos) {
         p.tag.hidden = true
         continue
+      }
+      if(p.flashing&&performance.now()>=p.flashUntil){
+        for(const [part,mat] of p.flashing)part.material=mat
+        p.flashing=null
       }
       const e = p.entity,
         a = p.pos

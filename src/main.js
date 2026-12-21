@@ -33,14 +33,15 @@ import { createPlayer, step, trace, look, blocked, overlaps, snapshotPlayer, har
 import { Room } from './network.js'
 import { bindTouchUi } from './touch-ui.js'
 import { catalogMatches } from './catalog-search.js'
-import { canStoreChest, chestDistance, chestExtract, chestPut, emptyChest, maxChestRecords, markRecovered, reconcileChests, restoreChests } from './chest.js'
+import { chestDistance, chestExtract, emptyChest, maxChestRecords, markRecovered, reconcileChests, restoreChests } from './chest.js'
 import { crateAccepts, crateMove, crateSlots, restoreCrate } from './crate.js'
 import { inventoryShape, placedShape } from './block-shapes.js'
 import { read, write, saveGame } from './storage.js'
 import { gridRecipes,applyGridDebit,recipeDiagram,gridMarkup,inventoryPortrait,equipmentPanel } from './craft-grid.js'
 import { QUICK_SLOTS, SLOT_COUNT, restoreSlots, stockTotals, stockBelt, stackLimit, addStock, takeStock, moveStock, quickStock, pullOverflow } from './item-slots.js'
 import { audio, sound, unlock } from './audio.js'
-import { fuels, furnaceBatch, furnaceOutput, restoreFurnace, smelting } from './furnace.js'
+import { restoreFurnace, smelting, advanceKiln, restoreKilns, reclaimKiln, emptyKiln, hasKiln, burnDeadline } from './furnace.js'
+import { stationHTML, bindStation } from './stations.js'
 import { adjustedOnePosition, oneReserved, oneStage, ONE_VOID } from './one-block.js'
 
 import { cropAirCell, cropBlock, cropForSeed, cropSoilCell, eatFood, farmSoil, foodHealing, growthRemaining, isCropBlock } from './farming.js'
@@ -118,6 +119,11 @@ function updateAppearance(){
 function retrieve(slots,j,all){
   const cell=slots[j]
   if(!cell)return false
+  if(game.creative){
+    const found=chestExtract(slots,j,all?64:1)
+    if(found)equip(found.b)
+    return !!found
+  }
   const idx=game.stock.slots.indexOf(null)
   if(tool(cell.b)&&idx<0){toast('持ち物に空きを作ってください');return false}
   const result=chestExtract(slots,j,all?64:1)
@@ -215,6 +221,7 @@ function show(id, title, body, back) {
   dlg.scrollTop = 0
 }
 function hide() {
+  updateFurnace=null
   screen = ''
   dialogBack = null
   $('shade').hidden = true
@@ -291,6 +298,7 @@ function pause() {
       '<button id="resume" class="primary">ゲームに戻る</button>' +
       (room ? '<button id="share" data-icon="multi">参加中のプレイヤー</button>' : '') +
       '<div class="row"><button id="settings" data-icon="gear">設定</button><button id="instructions" data-icon="book">遊び方</button></div>' +
+      (game.creative&&!game.visitUntil?'<button id="togglePvp">対人戦　'+(game.pvp?'オン':'オフ')+'</button>':'')+
       '<button id="spawn">スタート地点へ戻る</button>' +
       (!game.visitUntil&&Object.values(game.chests).some(r=>r.recover) ? '<button id="recoverChests">壊れたチェストの中身を回収</button>' : '') +
       '<button id="leave" class="blue">保存してタイトルへ</button><button id="signOutInGame">ログアウト</button>' +
@@ -307,11 +315,40 @@ function pause() {
   if ($('recoverChests')) $('recoverChests').onclick = () => openChestRecovery()
   $('settings').onclick = () => settings(pause)
   $('instructions').onclick = () => help(pause)
+  if($('togglePvp'))$('togglePvp').onclick=()=>{
+    if(!room?.send({t:'pvp',enabled:!game.pvp}))return toast('再接続を待っています')
+    game.pvp=!game.pvp
+    $('togglePvp').textContent='対人戦　'+(game.pvp?'オン':'オフ')
+  }
   $('spawn').onclick = () => {
     respawn(false)
     resume()
   }
   if (room) $('share').onclick = () => invite(pause)
+}
+function playerHit(m){
+  if(!game||game.visitUntil)return
+  if(m.id!==room?.id){
+    view.hitPlayer(m.id)
+    const peer=view.players.get(m.id)
+    peer?.tag.animate([{background:'#c23b33',color:'white'},{background:'#24182277'}],{duration:420})
+    if(m.by===room?.id)toast('命中　−'+m.damage+' ♥',600)
+    return
+  }
+  if(game.stock){
+    const {broken}=absorb(game.stock,m.power)
+    if(broken.length)toast(names[broken[0]]+' が壊れました')
+    renderBelt()
+  }
+  game.p.health-=m.damage
+  sound('hurt')
+  $('damage').animate([{opacity:1},{opacity:0}],{duration:520})
+  if(game.p.health<=0){
+    if(screen)resume()
+    const bed=respawn(true)
+    toast((bed?'ベッド':'スタート地点')+'で復活しました。持ち物はそのままです。')
+  }
+  save(true)
 }
 function respawn(heal) {
   const hp = game.p.health
@@ -378,8 +415,8 @@ function help(back) {
     ? [
         ['左スティック', '移動'],
         ['右側をスワイプ', '視点を動かす'],
-        ['つるはしを押す', '掘る・採取／動物に攻撃'],
-        ['＋', '置く・木の実を食べる'],
+        ['つるはしを押す', '掘る・採取／動物やプレイヤーに攻撃'],
+        ['＋', '置く・食料を食べる'],
         ['▲ / 屈', 'ジャンプ / しゃがむ（タップ切り替え）。飛行中は▲で上昇、▼で下降'],
         ['飛', '飛行の切り替え'],
         ['バッグ', '持ち物・クラフト']
@@ -403,6 +440,8 @@ function help(back) {
       (game?.one ? '<p><strong>ワンブロック</strong>　自分の目の前のブロックを掘ると、次の資材に変わります。採掘回数に応じて新しい資材が出ます。木の板や石で足場を広げて、近くの人の足場と橋でつなげます。落ちても持ち物はなくなりません。</p>'
         : '<p><strong>探検</strong>　木を採り、木の板と石でつるはしを作ろう。洞窟の奥には星の結晶がある。赤い木の実は体力を回復する。</p>') +
       '<p><strong>作業台とかまど</strong>　木の板4枚で作業台。置いて照準を合わせ、右クリックか「開く」で使います。作業台で石8個からかまどを作れます。PCでは Ctrl を押しながら右クリックすると、台の隣にも置けます。</p>' +
+      '<p><strong>チェスト・かまど</strong>　品物を選び、移す先をタップ。ドラッグや Shift＋クリックも使えます。かまどは左上に材料、左下に燃料を入れると自動で点火。右の完成品をタップして受け取ります。複数台で同時に焼けます。木炭は80秒、板や丸太は15秒燃えます。</p>'+
+      '<p><strong>狩り・対人戦</strong>　ワンブロックは島のそばに足場を広げると野生動物が現れます。倒して肉を入手し、焼くと回復量アップ。近くのプレイヤーも攻撃できます。クリエイティブはメニューの「対人戦」を双方がオンにしたときだけ有効です。</p>'+
       '<p><strong>装備</strong>　道具はホットバーで選んで手に持ったときだけ有効。石にはつるはし、木には斧、土にはシャベル。防具を選んで光る枠に入れ、外すときは装備枠をタップ。盾はキャラの右下。緑のゲージは残り耐久です。</p>'+
       '<p><strong>ベッド</strong>　作業台で同じ色のフェルト3個と木の板3枚を並べます。置いたベッドを右クリック、または「復活地点にする」。壊れたり上が塞がれたりした場合はスタート地点に戻ります。</p>'+
       '<p><strong>飼育</strong>　平らな3×3の中心にエサ箱を置きます。小麦でヒツジ、木の実でブタ、ラディッシュでウサギが2匹来ます。親2匹に60秒以内にエサをあげると子どもが生まれ、90秒で成長します。箱を壊すと動物は帰ります。</p>'+
@@ -460,12 +499,12 @@ function connect(world) {
       }
       if (reconnect)
         Object.assign(state, {
-          player: snapshotPlayer(game.p),
+          player: snapshotPlayer(game.p), pvp:game.pvp,
           bag: game.bag,
           belt: game.belt,
           stock: game.stock,creativeArmor:game.creativeArmor,bed:game.bed,
           slot: game.slot,
-          furnace: game.furnace,
+          furnace: game.furnace, kilns:game.kilns, utility:game.utility,
           stash: game.stash,
           chests: game.chests
         })
@@ -474,6 +513,7 @@ function connect(world) {
       view.clear()
       state.player = adjustedOnePosition(state.player, state.one, reconnect ? game?.one?.i : saved.oneCore)
       startGame(state)
+      if(game.pvp)room.send({t:'pvp',enabled:true})
       view.animals(m.animals||[],m.time)
       for(const pen of m.pastures||[])updatePasture(pen.i,pen)
       if (!reconnect) save(true)
@@ -485,6 +525,7 @@ function connect(world) {
         tip(game.visitUntil?'見学中　移動・飛行・チャットができます。日本時間9時に再接続します。':game.one ? '目の前のブロックを掘ろう。出てきた資材で足場を広げよう。' : mobileClass() ? world.title + 'に参加しました' : '画面をクリックして視点を操作 ・ T チャット', game.one ? 6800 : 4400)
       } else {
         if (screen === 'inventory') inventory()
+        if (['chest','chestRecovery','furnace'].includes(screen))resume()
         toast('再接続しました')
       }
     } else if (m.t === 'failed') {
@@ -506,7 +547,20 @@ function connect(world) {
       view.drop(m.id)
     } else if (m.t === 'move') view.move(m.id, m.pos)
     else if(m.t==='gear')view.gear(m.id,m.items)
-    else if(m.t==='strike')chargeWear('s'+m.seq,m.ok)
+    else if(m.t==='pvp'){
+      const peer=view.players.get(m.id)
+      if(peer)peer.pvp=m.enabled
+    }
+    else if(m.t==='player-hit')playerHit(m)
+    else if(m.t==='strike'){
+      chargeWear('s'+m.seq,m.ok)
+      if(m.ok&&m.drop&&game?.stock){
+        give(m.drop.b,m.drop.n)
+        renderBelt()
+        toast('+'+m.drop.n+'　'+names[m.drop.b])
+        save(true)
+      }
+    }
     else if (m.t==='pasture')updatePasture(m.i,m.pen)
     else if (m.t==='feed-result')finishFeed(m)
     else if (m.t === 'animal') view.animal(m.animal, m.hurt === true)
@@ -632,12 +686,15 @@ function startGame(g) {
     bed:Number.isInteger(g.bed)&&isBed(w.blocks[g.bed])?g.bed:null,
     creativeArmor:appearance(null,g.creativeArmor,0).slice(0,armorParts.length),
     furnace: restoreFurnace(g.furnace),
+    kilns:restoreKilns(g.kilns),
+    utility:g.creative?restoreSlots({stock:g.utility}):undefined,
     stash: restoreCrate(g.stash),
     chests: restoreChests(g.chests),
     name: g.name,
     room: !!room,
     slot: Number.isInteger(g.slot) && g.slot>=0 && g.slot<QUICK_SLOTS ? g.slot : 0,
     creative: g.creative,
+    pvp:!g.visitUntil&&!!(g.one||g.pvp),
     visitUntil:g.visitUntil||0,
     one: g.one,
     farms,
@@ -647,9 +704,11 @@ function startGame(g) {
     phase: g.phase ?? 0.17
   }
   reconcileChests(game.chests, i=>w.blocks[i]===B.chest)
+  if(!game.visitUntil)for(const i of Object.keys(game.kilns))if(w.blocks[i]!==B.furnace)recoverKiln(i)
   if (game.visitUntil)p.flight=true
   else if (!game.creative) p.flight = false
   view.setWorld(w, false)
+  if(!game.visitUntil)for(const [i,k] of Object.entries(game.kilns))view.showFire(+i,burnDeadline(k))
   view.terrain.update(p.x, p.z, [45, 73, 107][opts.quality], 45)
   $('station').hidden = true
   $('hud').hidden = false
@@ -1152,61 +1211,63 @@ function inventory(tab = 'bag', station = null, filters = {}) {
       toast(names[b] + (tool(b) ? ' を装備しました' : ' ×' + n + ' を作成しました'))
     }
 }
-const chestReady = i => game && !game.creative && game.world.blocks[i] === B.chest &&
-  chestDistance(game.p,i) < 7.2
-
-function openChest(i, selected = 0, bulk = false) {
-  if (!chestReady(i)) return
-  if (pending.size||pendingWear.size) { toast('操作を同期中です'); return }
-  const gameAtOpen = game
-  const { bag, chests } = game
-  const record = chests[i] || {slots:emptyChest(),recover:false}
-  if (record.recover) {
-    openChestRecovery(i)
-    return
+let updateFurnace=null
+const chestReady=i=>game&&game.world.blocks[i]===B.chest&&chestDistance(game.p,i)<8
+const openChest=i=>openStation(i,false)
+const furnace=i=>openStation(i,true)
+function recoverKiln(i){
+  if(!game.kilns[i])return
+  if(game.stock)for(const {b,n} of reclaimKiln(game.kilns[i],Date.now()))give(b,n)
+  delete game.kilns[i]
+  view.showFire(i,0)
+  changed=true
+}
+function openStation(i,smelt){
+  const owner=game
+  const valid=()=>game&&owner===game&&!game.visitUntil&&chestDistance(game.p,i)<8&&
+    game.world.blocks[i]===(smelt?B.furnace:B.chest)&&!pending.size&&!pendingWear.size
+  if(!valid())return toast('操作を同期中か、設備から離れています')
+  if(!smelt&&game.chests[i]?.recover)return openChestRecovery(i)
+  if(!smelt&&!game.chests[i]&&Object.keys(game.chests).length>=maxChestRecords)
+    return toast('空のチェストを作るには、他のチェストを空にしてください')
+  const kiln=smelt?(game.kilns[i]||emptyKiln()):null
+  const record=kiln||game.chests[i]||{slots:emptyChest(),recover:false}
+  const bag=game.stock?.slots||(smelt?Array(36).fill(null):game.utility.slots)
+  if(game.creative){
+    if(smelt){
+      const samples=[...smelting.map(r=>({b:r.input,n:r.amount||1})),{b:B.charcoal,n:1}]
+      samples.forEach((s,j)=>{bag[(j+9)%36]=s})
+    }else game.belt.forEach((b,j)=>{bag[j]=b?{b,n:1}:null})
   }
-  const slots = record.slots
-  const pack = (b,n) => item(b,32) + (n>1 ? '<b>'+n+'</b>' : '')
-  show('chest','チェスト',
-    '<p class="meta">この場所の自分専用収納 ・ この端末に保存</p>' +
-    '<div class="chest-storage-grid" data-chest-cell="' + i + '" aria-label="チェストの27枠">' +
-    slots.map((cell,j) => { const {b,n}=cell || {}; return '<button type="button" class="cell" data-chest-slot="' + j +
-      '" aria-label="収納枠 ' + (j+1) + (b ? ' ' + esc(names[b]) + ' ' + n : ' 空') +
-      '" aria-disabled="' + (!b && !selected) + '">' + (b ? pack(b,n) : '') + '</button>' }).join('') +
-    '</div><div class="chest-header"><h3>持ち物</h3><label><input id="chestBulk" type="checkbox"' +
-    (bulk ? ' checked' : '') + '> まとめて移す</label></div>' +
-    '<p class="fine">持ち物を選んで収納枠をタップ。何も選んでいないときは取り出せます。</p>' +
-    '<div class="chest-bag-grid">' + (Object.entries(bag).filter(([b,n])=>canStoreChest(+b)&&n>0)
-      .map(([b,n])=>'<button type="button" class="cell' + (selected===+b?' selected':'') +
-      '" data-chest-bag="' + b + '" aria-label="' + esc(names[b]) + '">' + pack(+b,n) + '</button>').join('') ||
-      '<p>空です</p>') + '</div><button id="done" class="primary">ゲームに戻る</button>',resume)
-  $('done').onclick = resume
-  for (const el of dlg.querySelectorAll('[data-chest-bag]')) el.onclick = () => {
-    const b = +el.dataset.chestBag
-    openChest(i,selected===b?0:b,$('chestBulk').checked)
-  }
-  for (const el of dlg.querySelectorAll('[data-chest-slot]')) el.onclick = () => {
-    if (game!==gameAtOpen || !chestReady(i) || pending.size || record.recover) return
-    const j=+el.dataset.chestSlot, all=$('chestBulk').checked
-    if (selected) {
-      if (!chests[i] && Object.keys(chests).length>=maxChestRecords) {
-        toast('チェストの保存上限です。ほかのチェストを空にしてください')
-        return
-      }
-      const index=game.stock.slots.findIndex(s=>s?.b===selected)
-      const n=chestPut(slots,j,selected,Math.min(all?64:1,game.bag[selected]||0),stackLimit,game.stock.slots[index])
-      if (!n) { toast('この枠には入りません'); return }
-      give(selected,-n,index)
-      chests[i]=record
-    } else {
-      if(!retrieve(slots,j,all))return
-      if (!slots.some(Boolean)) delete chests[i]
+  function commit(taken){
+    if(kiln){
+      view.showFire(i,burnDeadline(kiln))
+      if(hasKiln(kiln))game.kilns[i]=kiln
+      else delete game.kilns[i]
+    }else if(record.slots.some(Boolean))game.chests[i]=record
+    else delete game.chests[i]
+    if(game.stock)syncStock()
+    else {
+      if(!kiln)game.belt=stockBelt(game.utility)
+      if(taken)equip(taken)
     }
     renderBelt()
+    changed=true
     save(true)
-    sound('select')
-    openChest(i,selected&&bag[selected]>0?selected:0,all)
+    if(taken!==undefined)sound('select')
   }
+  if(kiln){
+    const migrate=game.furnace&&!game.kilns[i]
+    if(migrate){
+      kiln.job={...game.furnace,prepaid:true}
+      game.furnace=null
+    }
+    if(advanceKiln(kiln,Date.now())||migrate)commit()
+  }
+  show(smelt?'furnace':'chest',smelt?'かまど':'チェスト',stationHTML(i,kiln),resume)
+  dlg.classList.add('station-window')
+  const tick=bindStation({dlg,bag,slots:record.slots,kiln,item,durability,close:resume,valid,commit,toast,creative:game.creative})
+  updateFurnace=smelt?tick:null
 }
 function openChestRecovery(from = null, bulk = false) {
   if (!game || pending.size) return
@@ -1277,98 +1338,6 @@ function openCrate(station, bulk = false) {
     dlg.scrollTop = y
   }
 }
-function furnace(station) {
-  if (!game || game.world.blocks[station] !== B.furnace) {
-    resume()
-    toast('かまどがなくなりました')
-    return
-  }
-  if(game.visitUntil){toast('見学中は持ち物を変更できません');return}
-  if ((pending.size||pendingWear.size) && !game.creative) {
-    toast('建築を保存中です')
-    return
-  }
-  const {bag,creative}=game, job=game.furnace
-  const icon = (b, n=1) => b ? item(b,38) + (n>1 ? '<b>'+n+'</b>' : '') : ''
-  const fuelsShown = fuels.filter(([id])=>creative||bag[id]>0)
-  const inputs = smelting.map(({input,output,amount=1,seconds},i)=>{
-    const have=creative||bag[input]>=amount
-    return '<option value="'+i+'"'+(have?'':' disabled')+'>'+esc(names[input])+
-      (amount>1?' ×'+amount:'')+' → '+esc(names[output])+'（'+seconds+'秒）</option>'
-  }).join('')
-  const material = job ? icon(smelting[job.index].input,smelting[job.index].amount||1)
-    : '<span id="furnaceInIcon"></span><select id="furnaceInput" aria-label="材料"><option value="">材料を選ぶ</option>'+inputs+'</select>'
-  const fuel = job ? icon(job.fuel)
-    : '<span id="furnaceFuelIcon"></span><select id="furnaceFuel" aria-label="燃料"><option value="">燃料を選ぶ</option>'+
-      fuelsShown.map(([id,n])=>'<option value="'+id+'">'+esc(names[id])+'（'+n+'個）</option>').join('')+'</select>'
-  const amount = job ? smelting[job.index].seconds*1000 : 100
-  const output = job ? icon(smelting[job.index].output) : '<span id="furnaceOutIcon"></span>'
-  show('furnace','かまど','<div class="kiln-board">'+
-    '<div class="kiln-feed"><div class="kiln-slot-holder"><span>材料</span><div class="kiln-slot">'+material+'</div></div>'+
-    '<div class="kiln-flame'+(job?' lit':'')+'" aria-hidden="true"><i></i></div>'+
-    '<div class="kiln-slot-holder"><span>燃料</span><div class="kiln-slot">'+fuel+'</div></div></div>'+
-    '<div class="kiln-arrow" aria-hidden="true">➜</div>'+
-    '<div class="kiln-result"><span>完成品</span><button id="collectFurnace" class="kiln-slot" type="button" aria-label="できた品を受け取る" disabled>'+output+'</button>'+
-    '<progress id="furnaceProgress" aria-label="精錬の進行度" max="'+amount+'" value="0"></progress></div></div>'+
-    '<p class="fine kiln-status" id="furnaceTime" role="status"></p>'+
-    (job?'':'<button id="startFurnace" class="primary" type="button" disabled>焼く</button>')+
-    '<button id="done" type="button">ゲームに戻る</button>',resume)
-  $('done').onclick=resume
-  if(job){
-    updateFurnace()
-    $('collectFurnace').onclick=()=>{
-      if(game.world.blocks[station]!==B.furnace)return furnace(station)
-      if(pending.size&&!creative)return
-      const b=furnaceOutput(game.furnace,Date.now())
-      if(!b)return
-      game.furnace=null
-      if(creative&&storableItem(b))equip(b)
-      else give(b,1)
-      renderBelt()
-      save(true)
-      sound('craft')
-      furnace(station)
-      toast(names[b]+' を受け取りました')
-    }
-    return
-  }
-  const input=$('furnaceInput'),fuelSelect=$('furnaceFuel'),start=$('startFurnace')
-  const index=()=>input.value===''?-1:+input.value
-  const refresh=()=>{
-    const recipe=smelting[index()], id=+fuelSelect.value
-    $('furnaceInIcon').innerHTML=recipe?icon(recipe.input,recipe.amount||1):'<span>＋</span>'
-    $('furnaceFuelIcon').innerHTML=id?icon(id):'<span>＋</span>'
-    $('furnaceOutIcon').innerHTML=recipe?icon(recipe.output):''
-    $('furnaceTime').textContent=recipe?
-      names[recipe.input]+' ×'+(recipe.amount||1)+' → '+names[recipe.output]+' ・ '+recipe.seconds+'秒'
-      :creative?'材料と燃料を選ぶ（クリエイティブでは消費なし）':'材料と燃料を選ぶ'
-    start.disabled=!furnaceBatch(bag,index(),id,null,Date.now(),creative)
-  }
-  input.onchange=fuelSelect.onchange=refresh
-  refresh()
-  start.onclick=()=>{
-    if(game.world.blocks[station]!==B.furnace)return furnace(station)
-    if(pending.size&&!creative)return
-    const id=+fuelSelect.value,batch=furnaceBatch(bag,index(),id,game.furnace,Date.now(),creative)
-    if(!batch)return
-    for(const [i,n] of batch.charges)give(i,-n)
-    game.furnace={...batch.job,fuel:id}
-    renderBelt()
-    save(true)
-    sound('craft')
-    furnace(station)
-  }
-}
-function updateFurnace() {
-  const job=game.furnace,meter=$('furnaceProgress')
-  if(!job||!meter)return
-  const remaining=Math.max(0,job.readyAt-Date.now()),seconds=Math.ceil(remaining/1000)
-  meter.value=Math.max(0,meter.max-remaining)
-  const status=seconds?'精錬中 ・ あと'+seconds+'秒':'できあがり。右のマスから受け取れます。'
-  if($('furnaceTime').textContent!==status)$('furnaceTime').textContent=status
-  $('collectFurnace').disabled=!!remaining
-  if(!remaining)dlg.querySelector('.kiln-flame')?.classList.remove('lit')
-}
 function apply(i, b, own, fromSlot) {
   const world = game.world,
     old = world.blocks[i]
@@ -1379,13 +1348,15 @@ function apply(i, b, own, fromSlot) {
     save(true)
     toast('ベッドがなくなったため、復活地点を解除しました')
   }
-  if (old === B.chest && b !== B.chest && game.chests[i]) {
-    markRecovered(game.chests,i)
-    changed = true
-    if (screen === 'chest' && +dlg.querySelector('[data-chest-cell]')?.dataset.chestCell === i) {
-      resume()
+  if(old===B.chest||old===B.furnace){
+    if(old===B.chest&&game.chests[i]){
+      markRecovered(game.chests,i)
       toast('壊れたチェストの中身はメニューから回収できます')
     }
+    if(old===B.furnace)recoverKiln(i)
+    if((screen==='chest'||screen==='furnace')&&Number(dlg.querySelector('[data-chest-cell]')?.dataset.chestCell)===i)resume()
+    renderBelt()
+    save(true)
   }
   const [x, y, z] = coords(i)
   view.change(x, y, z, b, tint[old])
@@ -1525,7 +1496,7 @@ function use(forcePlacement = false) {
   }
   if(!placingAgainst&&isBed(station))return setBed(hit.i)
   if (!placingAgainst && station === B.workbench) return inventory('bag', hit.i)
-  if (!placingAgainst && !game.creative && station === B.chest) return openChest(hit.i)
+  if (!placingAgainst && station === B.chest) return openChest(hit.i)
   if (!placingAgainst && station === B.furnace) return furnace(hit.i)
   if (!placingAgainst && !game.creative && station === B.crate) return openCrate(hit.i)
   if (isCropBlock(station)) return harvest(hit.i)
@@ -1570,10 +1541,10 @@ function actions(t, dt) {
   const c = controls
   hit = trace(game.world, game.p, game.creative && wet(chosen()), game.creative ? 7.4 : 5.8)
   const animalId=view.animalTarget(hit?.dist??4),feeding=feedingTarget(hit,animalId)
-  $('reticle').classList.toggle('animalAim', Number.isInteger(animalId))
+  $('reticle').classList.toggle('animalAim', Number.isInteger(animalId)||!!(game.pvp&&view.playerTarget(hit?.dist??4)))
   const stationButton = $('station')
   const crop = isCropBlock(hit?.b)
-  const station = feeding || isBed(hit?.b) || crop || hit?.b === B.workbench || hit?.b === B.furnace || (!game.creative && (hit?.b === B.crate || hit?.b === B.chest))
+  const station = feeding || isBed(hit?.b) || crop || hit?.b === B.workbench || hit?.b === B.furnace || hit?.b === B.chest || (!game.creative && hit?.b === B.crate)
   stationButton.hidden = !station
   if (station) {
     const pen=feeding?game.pastures.get(feeding.i):null
@@ -1615,8 +1586,9 @@ function actionStart(kind) {
   if(kind==='place')controls.fed=false
   if (kind === 'mine' && room?.online) {
     const block = trace(game.world, game.p, false, 4)
-    const target = view.animalTarget?.(block?.dist ?? 4)
-    if (Number.isInteger(target)) {
+    const peer=game.pvp&&view.playerTarget(block?.dist??4)
+    const target=view.animalTarget(peer?.dist??block?.dist??4)
+    if (peer||Number.isInteger(target)) {
       controls.mine = false
       controls.single = null
       controls.progress = 0
@@ -1625,7 +1597,8 @@ function actionStart(kind) {
         return
       }
       const held=chosen(),seq=++strikeId
-      if(room.action(game.p, now(), {t:'attack',id:target,held,seq})){
+      const aim=Number.isInteger(target)?{id:target,held}:{peer:peer.id}
+      if(room.action(game.p, now(), {t:'attack',...aim,seq})){
         if(!game.creative&&spec(held)?.role==='sword')pendingWear.set('s'+seq,{b:held,i:game.slot})
         swing()
       }
@@ -1696,7 +1669,7 @@ function hud() {
     '</small>'
   if ($('stats').innerHTML !== info) $('stats').innerHTML = info
   const hp = clamp(Math.ceil(p.health), 0, 10)
-  const vital = creative
+  const vital = creative&&!game.pvp
     ? ''
     : '<span><i>' +
       '♥'.repeat(hp) +
@@ -1762,7 +1735,7 @@ function tick(t, dt) {
       if (game.world.blocks[i]!==visual) apply(i,visual,false)
     }
   }
-  if (screen === 'furnace') updateFurnace()
+  if (screen === 'furnace') updateFurnace?.()
   if (t - lastSave > 5) save()
   hud()
 }
@@ -1838,7 +1811,7 @@ function bind() {
       return
     }
     if (e.target.closest('input,select,textarea') || e.altKey || e.metaKey || e.isComposing) return
-    if (k === 'KeyE' && screen === 'inventory' && !e.repeat) {
+    if (k === 'KeyE' && ['inventory','chest','furnace'].includes(screen) && !e.repeat) {
       resume()
       return
     }

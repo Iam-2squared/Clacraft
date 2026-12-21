@@ -1644,3 +1644,70 @@ input, select, textarea { font-size: max(16px, 1em); }
   .craft-pad-tools {grid-column:2;grid-row:2}
   .inventory-top {grid-template-columns:35% minmax(0,1fr)}
 }
+
+/* Both storage and cooking use the same backpack and quick bar. */
+#shade:has(.station-window) {
+  background:#07091092;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action:none
+}
+#dialog.station-window {
+  --s:min(52px,calc((100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 12px)/9.6),
+    calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px)/9.23));
+  --rim:clamp(2px,calc(var(--s)*.08),4px);
+  width:max-content;
+  padding:calc(var(--s)*.28);
+  border:3px solid #131314;
+  border-radius:4px;
+  box-shadow:inset var(--rim) var(--rim) #fafafa,inset calc(-1*var(--rim)) calc(-1*var(--rim)) #555,0 3px #0005;
+  color:#333;
+  background:#c6c6c6;
+  font:500 calc(var(--s)*.41)/1 'MS Gothic','Hiragino Kaku Gothic ProN',monospace;
+  text-shadow:none;
+  letter-spacing:0;
+  touch-action:none;
+  overflow:hidden
+}
+#dialog.station-window header {display:none}
+#dialog.station-window .content {padding:0;display:block}
+#dialog.station-window button {
+  min-height:0;padding:0;clip-path:none;background:transparent;color:inherit;
+  border-radius:0;transform:none;transition:none;font:inherit;letter-spacing:0;
+  touch-action:none;filter:none;outline-offset:-3px
+}
+#dialog.station-window button:before {display:none}
+.station-panel .panel-title,.station-panel .bag-title {
+  display:flex;align-items:center;height:calc(var(--s)*.69);white-space:nowrap
+}
+.station-panel .panel-title {height:calc(var(--s)*.59);margin-top:calc(var(--s)*-.073)}
+.station-panel .station-info {margin-left:auto;font-size:.78em;max-width:55%;overflow:hidden;text-overflow:ellipsis}
+#dialog.station-window #done {width:calc(var(--s)*.78);height:100%;font:bold 1.3em/1 monospace}
+.station-panel .panel-choice {display:flex;margin-left:auto;gap:3px;height:88%}
+#dialog.station-window .panel-choice button {padding:0 .7em;background:#eee;font-size:.78em;box-shadow:inset 1px 1px white,inset -2px -2px #656566}
+#dialog.station-window .panel-choice button:active,#dialog.station-window #done:hover {background:#aaa}
+.station-panel .bin-grid {display:grid;grid-template-columns:repeat(9,var(--s));gap:0}
+.station-panel .bar-gap {height:calc(var(--s)*.24)}
+#dialog.station-window .bin {
+  width:var(--s);height:var(--s);background:#8b8b8b;
+  box-shadow:inset 2px 2px #373737,inset -2px -2px white;
+  position:relative
+}
+#dialog.station-window .bin img {width:84%;height:84%;object-fit:contain;pointer-events:none;image-rendering:pixelated}
+#dialog.station-window .bin b {position:absolute;bottom:4%;right:6%;color:white;text-shadow:2px 2px #303030;font:bold 1.04em/1 monospace;pointer-events:none}
+#dialog.station-window .bin.possible {outline:2px solid #a0ce85}
+#dialog.station-window .bin:focus-visible {outline:2px solid #13396c}
+@media (hover:hover) {#dialog.station-window .bin:hover {background:#bcbcbc}}
+#dialog.station-window .bin.picked {outline:2px solid #fff;background:#718690}
+.station-panel .smelter {display:flex;justify-content:center;gap:calc(var(--s)*.68);align-items:center;height:calc(3*var(--s))}
+.station-panel .fire,.station-panel .heat-arrow {position:relative;background:#898989}
+.station-panel .fire {
+  width:calc(.84*var(--s));height:var(--s);margin:auto;
+  clip-path:polygon(5% 53%,21% 53%,21% 34%,32% 34%,32% 49%,42% 49%,42% 22%,55% 22%,55% 6%,67% 6%,67% 31%,79% 31%,79% 54%,94% 54%,94% 80%,79% 80%,79% 93%,21% 93%,21% 81%,5% 81%)
+}
+.station-panel .fire i {position:absolute;bottom:0;width:100%;height:var(--fire);background:linear-gradient(#cf3911 38%,#f98a14 38% 61%,#ffe13e 61% 75%,#fff6a8 75%)}
+.station-panel .heat-arrow {
+  width:calc(1.48*var(--s));height:var(--s);
+  clip-path:polygon(0 32%,57% 32%,57% 4%,67% 4%,67% 15%,78% 15%,78% 26%,88% 26%,88% 37%,100% 37%,100% 63%,88% 63%,88% 74%,78% 74%,78% 85%,67% 85%,67% 96%,57% 96%,57% 68%,0 68%)
+}
+.station-panel .heat-arrow i {display:block;width:var(--fill);height:100%;background:white}
+#dialog.station-window #collectFurnace {width:calc(1.43*var(--s));height:calc(1.43*var(--s))}

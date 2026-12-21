@@ -1,4 +1,6 @@
-import { terrain,blockAt,canAdd,storeBlock,memo } from './world-cache.js'
+import { initWild, wildSnapshot, beforeWildEdit, hitWild } from './island-animals.js'
+import { hitPlayer } from './combat.js'
+import { terrain,blockAt,canAdd,storeBlock,memo,invalidate } from './world-cache.js'
 import { initPastures, pastureSnapshot, feedPasture, removePasture } from './pasture.js'
 import { appearance } from '../src/equipment.js'
 import { B, R, H, W, coords, palette, clean, MAX_PLAYERS } from '../src/rules.js'
@@ -16,6 +18,7 @@ export function initialize(sql) {
   sql('INSERT OR IGNORE INTO valley (id,sunrise) VALUES (1,?)', Date.now())
   sql('CREATE TABLE IF NOT EXISTS changes (i INTEGER PRIMARY KEY, b INTEGER NOT NULL)')
   initAnimals(sql)
+  initWild(sql)
   initFarms(sql)
   initPastures(sql)
 }
@@ -28,7 +31,7 @@ export function send(ws, m) {
       /* disappearing peer */
     }
 }
-const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos, gear:p.gear })
+const view = (p) => ({ id: p.id, name: p.name, skin: p.skin, pos: p.pos, gear:p.gear,pvp:!!p.pvp })
 function broadcast(peers, msg, except) {
   let payload
   for (const peer of peers) {
@@ -48,6 +51,10 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
   if (options.one && !one) {
     ws.close(4001, 'no free sites')
     return
+  }
+  if(one?.fresh){
+    invalidate(sql,'fixed')
+    invalidate(sql,'wild')
   }
   const p = {
     id: crypto.randomUUID().slice(0, 12),
@@ -85,7 +92,7 @@ export function join(ws, peers, sql, url, expiresAt, named = false, options = {}
     ...(visit?{...visit,visitUntil:options.visitUntil,...(one?{one}:{})}:{
     changes: snapshot(sql),
     ...(isFarmWorld(options) ? {farms:farmSnapshot(sql),pastures:pastureSnapshot(sql)} : {}),
-    ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql)} : {}),
+    ...(one ? {one:{i:one.i,mined:one.mined,...(Number.isInteger(one.previous) ? {previous:one.previous} : {})},onePlots:publicOnePlots(sql),animals:wildSnapshot(sql)} : {}),
     ...(options.animals && !options.one ? { animals: animalSnapshot(sql, !!options.flat, Date.now(), epoch) } : {})
     })
   })
@@ -146,7 +153,13 @@ export function receive(ws, data, peers, sql, options = {}, p = ws.deserializeAt
       return
     }
   }
-  if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
+  if(m?.t==='pvp'&&(options.one||options.flat)){
+    const enabled=options.one||m.enabled===true
+    if(!!p.pvp!==enabled){
+      p.pvp=enabled
+      broadcast(peers,{t:'pvp',id:p.id,enabled},ws)
+    }
+  }else if(m?.t==='gear' && Array.isArray(m.items)&&m.items.length===6){
     p.gear=appearance(null,m.items,m.items[5])
     broadcast(peers,{t:'gear',id:p.id,items:p.gear},ws)
   } else if(m?.t==='feed'&&isFarmWorld(options)){
@@ -154,9 +167,12 @@ export function receive(ws, data, peers, sql, options = {}, p = ws.deserializeAt
     if(pen)broadcast(peers,{t:'pasture',i:pen.i,pen})
     send(ws,{t:'feed-result',i:m.i,...result})
   } else if (m?.t === 'farm' && isFarmWorld(options)) {
+    const refresh=options.one&&Number.isInteger(m.i)?beforeWildEdit(sql,m.i):null
     const r = farmAction(sql,p,m,options,time)
     if (r.error) send(ws,{t:'farm-deny',i:m.i,error:r.error,...(r.seconds ? {seconds:r.seconds} : {})})
     else {
+      const updated=refresh?.()
+      if(updated)broadcast(peers,{t:'animal',animal:updated})
       const common = {t:'farm',i:m.i,row:r.row}
       send(ws,{...common,consume:r.consume,reward:r.reward})
       broadcast(peers,common,ws)
@@ -215,7 +231,10 @@ export function receive(ws, data, peers, sql, options = {}, p = ws.deserializeAt
     } else if (prev===undefined && !canAdd(sql,i)) {
       send(ws, { t: 'deny', i, b: old, full: true })
     } else {
+      const refresh=options.one?beforeWildEdit(sql,i):null
       storeBlock(sql,i,b)
+      const updated=refresh?.()
+      if(updated)broadcast(peers,{t:'animal',animal:updated})
       if(actual===B.trough&&b!==B.trough&&removePasture(sql,i))
         broadcast(peers,{t:'pasture',i,pen:null})
       p.edit = time
@@ -223,6 +242,14 @@ export function receive(ws, data, peers, sql, options = {}, p = ws.deserializeAt
       if(options.animals && !options.one) for(const animal of refreshAnimalRoutes(sql,!!options.flat,i,time))
         broadcast(peers,{t:'animal',animal})
     }
+  } else if(m?.t==='attack'&&typeof m.peer==='string'){
+    const hit=hitPlayer(sql,options.one,p,peers,m.peer,time)
+    if(hit)broadcast(peers,hit)
+    send(ws,{t:'strike',seq:m.seq,ok:!!hit})
+  } else if(m?.t==='attack'&&options.one){
+    const hit=hitWild(sql,p,m.id,time)
+    if(hit)broadcast(peers,{t:'animal',animal:hit.animal,hurt:true,by:p.id})
+    send(ws,{t:'strike',seq:m.seq,ok:!!hit,drop:hit?.drop})
   } else if (m?.t === 'attack' && options.animals && !options.one) {
     const animal = hitAnimal(sql, p, m.id, !!options.flat, time,m.held)
     if (animal) broadcast(peers, { t:'animal', animal, hurt:true, by:p.id })

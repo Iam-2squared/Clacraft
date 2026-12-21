@@ -18,6 +18,10 @@ export const validFarmSoilCell = cell => Number.isInteger(cell) && cell>=W*W && 
 export const isCropBlock = cropVisual
 export function foodHealing(id) {
   switch(id) {
+    case B.pork: case B.mutton: case B.rabbitMeat: return 2
+    case B.cookedPork: return 8
+    case B.cookedMutton: return 6
+    case B.cookedRabbit: return 5
     case B.berry: return 3
     case B.radish: return 2
     case B.roastRadish: return 4

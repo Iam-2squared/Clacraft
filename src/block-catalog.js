@@ -56,6 +56,12 @@ const entries = [
   [93, 'wheatShoot', '小麦（育成中）', '農業・食料', '#85b454', 'crop', 'crop'],
   [94, 'wheatCrop', '熟した小麦', '農業・食料', '#edc35c', 'crop', 'crop'],
   [95, 'radishShoot', 'ラディッシュ（育成中）', '農業・食料', '#6dac5a', 'crop', 'crop'],
+  [97, 'pork', '生の豚肉', '農業・食料', '#ef8895', 'chop', 'item'],
+  [98, 'cookedPork', '焼き豚', '農業・食料', '#cb7033', 'chop', 'item'],
+  [99, 'mutton', '生の羊肉', '農業・食料', '#d54151', 'cutlet', 'item'],
+  [100, 'cookedMutton', '焼き羊肉', '農業・食料', '#a45127', 'cutlet', 'item'],
+  [101, 'rabbitMeat', '生のウサギ肉', '農業・食料', '#f3a987', 'haunch', 'item'],
+  [102, 'cookedRabbit', '焼きウサギ肉', '農業・食料', '#dd8d35', 'haunch', 'item'],
   [96, 'radishCrop', '熟したラディッシュ', '農業・食料', '#e95c77', 'crop', 'crop']
 ]
 export const blocks = Object.freeze([...entries,...additions].map(Object.freeze))

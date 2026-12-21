@@ -1,4 +1,4 @@
-// IDs 97–127 are deliberately left alone: the chest and atlas have reserved slots.
+// IDs below 128 are managed in the base catalog, including food and reserved atlas slots.
 // The catalog, kiln, crafting matcher, and recipe preview all consume these definitions.
 export const additions = []
 export const gearSpecs = {}
