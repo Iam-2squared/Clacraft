@@ -55,8 +55,8 @@ export async function publish(request, account, data, initial) {
     main_module: 'worker.js',
     compatibility_date: '2026-12-16',
     keep_bindings: ['secret_text', 'plain_text', 'service'],
-    bindings: [{ type: 'durable_object_namespace', name: 'VALLEYS', class_name: 'Valley' }],
-    assets: { jwt: token, config: { html_handling: 'auto-trailing-slash', _headers: headers } },
+    bindings: [{type:'assets',name:'ASSETS'}, { type: 'durable_object_namespace', name: 'VALLEYS', class_name: 'Valley' }],
+    assets: { jwt: token, config: { html_handling: 'auto-trailing-slash', _headers: headers, run_worker_first: ['/api', '/api/*', '/', '/index', '/index.html'] } },
     observability: {
       enabled: true,
       head_sampling_rate: 0.02,

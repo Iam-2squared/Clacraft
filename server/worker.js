@@ -1,3 +1,4 @@
+import {playGate} from './play-gate.mjs'
 import { visitFor,visitUntil,quotaError } from './visits.js'
 import { enableWorldCache,checkpoint } from './world-cache.js'
 import { DurableObject } from 'cloudflare:workers'
@@ -192,7 +193,7 @@ async function checkVisits(env){
   }
   return {visitUntil:visitUntil(),visitReady:(await probe.status).every(Boolean)}
 }
-export default {
+const gameWorker = {
   async fetch(request, env) {
     const u = new URL(request.url)
     const action = /^\/api\/identity\/(login|verify|logout)$/.exec(u.pathname)?.[1]
@@ -227,3 +228,4 @@ export default {
     return world(env,selected.code).fetch(hop)
   }
 }
+export default {fetch(req,env){return playGate(req,env,()=>gameWorker.fetch(req,env))}}
